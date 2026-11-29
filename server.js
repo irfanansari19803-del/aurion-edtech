@@ -11,7 +11,7 @@ const PORT = process.env.PORT || 3000;
 const GOAL_MIN = +process.env.DAILY_GOAL_MIN || 60;
 const ADMIN_KEY = process.env.ADMIN_KEY || 'change-me';
 const DB_FILE = process.env.DB_PATH || path.join(__dirname, 'db.json');
-const PLANS = { basic: { price: 499, days: 30 }, pro: { price: 999, days: 30 }, elite: { price: 1999, days: 30 } }; // keep in sync with index.html
+const PLANS = { trial: { price: 19, days: 2 }, basic: { price: 499, days: 30 }, pro: { price: 999, days: 30 }, elite: { price: 1999, days: 30 } }; // keep in sync with index.html
 
 /* ---------- database: Supabase (free) if configured, else local db.json ---------- */
 // Clean pasted values: remove spaces, new lines, quotes and trailing slashes.
@@ -19,7 +19,7 @@ const clean = v => String(v || '').replace(/\s+/g, '').replace(/^["']+|["']+$/g,
 const SB_URL = clean(process.env.SUPABASE_URL).replace(/\/+$/, ''), SB_KEY = clean(process.env.SUPABASE_KEY);
 if (SB_URL || SB_KEY) console.log(`Supabase config: host=${SB_URL.replace(/^https?:\/\//, '')} keyStart=${SB_KEY.slice(0, 10)} keyLength=${SB_KEY.length}`);
 const CRON_KEY = process.env.CRON_KEY || ADMIN_KEY;
-let db = { students: {}, payments: [], recorded: [], live: [], mentor: [], alertLog: [], monthlySent: {} };
+let db = { students: {}, payments: [], recorded: [], live: [], mentor: [], alertLog: [], monthlySent: {}, contacts: [] };
 // New-style keys (sb_secret_...) go only in the apikey header; old JWT keys (eyJ...) also go in Authorization.
 const sbHeaders = { apikey: SB_KEY, ...(String(SB_KEY).startsWith('eyJ') ? { Authorization: 'Bearer ' + SB_KEY } : {}), 'Content-Type': 'application/json' };
 async function loadDb() {
@@ -102,6 +102,11 @@ app.post('/api/login', (req, res) => {
 });
 
 app.get('/api/me', auth, (req, res) => res.json({ user: pub(req.s) }));
+// Owner WhatsApp number is only given to logged-in students on an active Elite plan (never in the public page).
+app.get('/api/owner-contact', auth, (req, res) => {
+  if (!(active(req.s) && req.s.plan === 'elite') || !process.env.OWNER_WA) return res.json({ wa: null });
+  res.json({ wa: String(process.env.OWNER_WA).replace(/\D/g, '') });
+});
 
 app.post('/api/watch', auth, (req, res) => {
   const sec = Math.min(Math.max(parseInt(req.body.seconds) || 0, 0), 120); // cap per heartbeat
@@ -115,15 +120,10 @@ app.get('/api/progress', auth, (req, res) => res.json({ days: req.s.watch, goalM
 
 app.get('/api/content', auth, (req, res) => {
   if (!active(req.s)) return res.json({ recorded: [], live: [] });
-  const canLive = ['pro', 'elite'].includes(req.s.plan);
+  const canLive = ['trial', 'pro', 'elite'].includes(req.s.plan);
   res.json({ recorded: db.recorded, live: canLive ? db.live : [] });
 });
 
-app.post('/api/trial', auth, (req, res) => {
-  if (req.s.trialUsed) return res.status(400).json({ error: 'Trial already used' });
-  Object.assign(req.s, { trialUsed: true, plan: 'pro', paidUntil: Date.now() + 864e5 }); save();
-  res.json({ ok: true });
-});
 
 /* ---------- AI question generation (Claude) ---------- */
 const rate = {};
@@ -158,6 +158,7 @@ Return ONLY a JSON array. Each item: {"q": string, "options": [4 strings], "answ
 app.post('/api/payments', auth, (req, res) => {
   const plan = PLANS[req.body.plan];
   if (!plan || !/^\d{12}$/.test(String(req.body.utr))) return res.status(400).json({ error: 'Invalid plan or UTR' });
+  if (req.body.plan === 'trial' && (req.s.trialUsed || active(req.s) || db.payments.some(p => p.studentId === req.s.id && p.plan === 'trial' && p.status === 'pending'))) return res.status(400).json({ error: 'The 2-day trial is only for new students without an active plan' });
   if (db.payments.some(p => p.utr === req.body.utr)) return res.status(400).json({ error: 'This UTR was already submitted' });
   db.payments.push({ id: uid(), studentId: req.s.id, name: req.s.name, plan: req.body.plan, amount: plan.price, utr: req.body.utr, status: 'pending', at: Date.now() });
   save(); res.json({ ok: true });
@@ -172,12 +173,24 @@ app.post('/api/mentor-request', auth, (req, res) => {
 /* ---------- owner/admin ---------- */
 app.get('/api/admin/students', admin, (_, res) => res.json({ students: Object.values(db.students).map(pub) }));
 app.get('/api/admin/payments', admin, (_, res) => res.json({ payments: db.payments }));
+const contactHits = {};
+app.post('/api/contact', (req, res) => {
+  const ip = req.ip, hr = ip + new Date().getHours();
+  contactHits[hr] = (contactHits[hr] || 0) + 1;
+  if (contactHits[hr] > 5) return res.status(429).json({ error: 'Too many messages, try later' });
+  const { name, phone, message } = req.body;
+  if (!name || !ten(phone) || !message) return res.status(400).json({ error: 'Please fill all fields' });
+  db.contacts.push({ id: uid(), name: String(name).slice(0, 60), phone, message: String(message).slice(0, 500), at: Date.now() });
+  save(); res.json({ ok: true });
+});
+app.get('/api/admin/contacts', admin, (_, res) => res.json({ contacts: db.contacts }));
 app.get('/api/admin/mentor', admin, (_, res) => res.json({ requests: db.mentor }));
 app.post('/api/admin/payments/:id/approve', admin, (req, res) => {
   const p = db.payments.find(x => x.id === req.params.id);
   if (!p || p.status !== 'pending') return res.status(404).json({ error: 'Not found' });
   const s = db.students[p.studentId];
   p.status = 'approved';
+  if (p.plan === 'trial') s.trialUsed = true;
   s.plan = p.plan;
   s.paidUntil = Math.max(Date.now(), s.paidUntil) + PLANS[p.plan].days * 864e5;
   save(); res.json({ ok: true });
