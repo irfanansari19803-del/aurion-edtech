@@ -17,7 +17,8 @@ const PLANS = { basic: { price: 499, days: 30 }, pro: { price: 999, days: 30 }, 
 const SB_URL = process.env.SUPABASE_URL, SB_KEY = process.env.SUPABASE_KEY;
 const CRON_KEY = process.env.CRON_KEY || ADMIN_KEY;
 let db = { students: {}, payments: [], recorded: [], live: [], mentor: [], alertLog: [], monthlySent: {} };
-const sbHeaders = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' };
+// New-style keys (sb_secret_...) go only in the apikey header; old JWT keys (eyJ...) also go in Authorization.
+const sbHeaders = { apikey: SB_KEY, ...(String(SB_KEY).startsWith('eyJ') ? { Authorization: 'Bearer ' + SB_KEY } : {}), 'Content-Type': 'application/json' };
 async function loadDb() {
   if (SB_URL && SB_KEY) {
     const r = await fetch(`${SB_URL}/rest/v1/kv?id=eq.1&select=data`, { headers: sbHeaders });
