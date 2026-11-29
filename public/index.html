@@ -45,10 +45,10 @@ const CFG={
   brand:'Aurion EdTech',
   upi:'irfanansari19803@okhdfcbank',
   payee:'Aurion EdTech',
-  wa:'917668388214',             // owner WhatsApp (country code + number)
   goalMin:60,                    // daily watch-time goal (minutes)
   adminKey:'admin123',           // demo-mode owner key (server mode uses ADMIN_KEY from .env)
   plans:[
+    {id:'trial',name:'2-Day Trial',price:19,days:2,desc:'Recorded + Live classes + AI practice for 2 days (one time only)'},
     {id:'basic',name:'Starter',price:499,days:30,desc:'Recorded classes + AI practice questions'},
     {id:'pro',name:'Pro',price:999,days:30,desc:'Recorded + Live classes + AI practice + parent reports'},
     {id:'elite',name:'Elite',price:1999,days:30,desc:'Everything + 1:1 mentorship with the owner'}
@@ -99,13 +99,12 @@ const D={mode:'demo',token:null,
   async pay(u,plan,utr){
     if(this.mode==='server')return this.srv('/payments','POST',{plan,utr});
     const d=this.db();d.payments.push({id:uid(),studentId:u.id,name:u.name,plan,amount:CFG.plans.find(p=>p.id===plan).price,utr,status:'pending',at:Date.now()});this.save(d)},
-  async trial(u){
-    if(this.mode==='server')return this.srv('/trial','POST');
-    const d=this.db(),s=d.students.find(x=>x.id===u.id);if(s.trialUsed)throw new Error('Trial already used');
-    s.trialUsed=true;s.plan='pro';s.paidUntil=Date.now()+864e5;this.save(d)},
   async mentor(u,msg){
     if(this.mode==='server')return this.srv('/mentor-request','POST',{message:msg});
-    const d=this.db();d.mentor.push({id:uid(),name:u.name,msg,at:Date.now()});this.save(d)},
+    const d=this.db();d.mentor.push({id:uid(),name:u.name,phone:u.phone,msg,at:Date.now()});this.save(d)},
+  async contact(v){
+    if(this.mode==='server')return this.srv('/contact','POST',v);
+    const d=this.db();d.contacts=d.contacts||[];d.contacts.push({id:uid(),...v,at:Date.now()});this.save(d)},
   admin:{
     h(){return{'x-admin':S.adminKey}},
     async students(){if(D.mode==='server')return(await D.srv('/admin/students','GET',null,this.h())).students;return D.db().students},
@@ -113,7 +112,7 @@ const D={mode:'demo',token:null,
     async approve(id){
       if(D.mode==='server')return D.srv('/admin/payments/'+id+'/approve','POST',{},this.h());
       const d=D.db(),p=d.payments.find(x=>x.id===id),s=d.students.find(x=>x.id===p.studentId),pl=CFG.plans.find(x=>x.id===p.plan);
-      p.status='approved';s.plan=p.plan;s.paidUntil=Math.max(Date.now(),s.paidUntil)+pl.days*864e5;D.save(d)},
+      p.status='approved';if(p.plan==='trial')s.trialUsed=true;s.plan=p.plan;s.paidUntil=Math.max(Date.now(),s.paidUntil)+pl.days*864e5;D.save(d)},
     async add(kind,item){
       if(D.mode==='server')return D.srv('/admin/content','POST',{kind,item},this.h());
       const d=D.db();d[kind].push({id:uid(),...item});D.save(d)},
@@ -124,6 +123,7 @@ const D={mode:'demo',token:null,
         if(kind==='daily'){const m=mins(s.watch[today()]||0);return m<CFG.goalMin?[{name:s.name,parentPhone:s.parentPhone,msg:smsText(s,m)}]:[]}
         let tot=0,met=0,days=0;Object.entries(s.watch).forEach(([d,sec])=>{if(d.startsWith(ym)){tot+=sec;days++;if(sec>=CFG.goalMin*60)met++}});
         return days?[{name:s.name,parentPhone:s.parentPhone,msg:`${CFG.brand} monthly report (${ym}) for ${s.name}: studied ${days} days, ${(tot/3600).toFixed(1)} hrs total, daily goal met on ${met} days.`}]:[]})},
+    async contacts(){if(D.mode==='server')return(await D.srv('/admin/contacts','GET',null,this.h())).contacts;return D.db().contacts||[]},
     async mentorReqs(){if(D.mode==='server')return(await D.srv('/admin/mentor','GET',null,this.h())).requests;return D.db().mentor}
   }
 };
@@ -150,7 +150,7 @@ const timerBar=()=>`<div class="timer"><div class="row" style="justify-content:s
 
 /* ================= access ================= */
 const active=u=>u&&u.paidUntil>Date.now();
-const canLive=u=>active(u)&&['pro','elite'].includes(u.plan);
+const canLive=u=>active(u)&&['trial','pro','elite'].includes(u.plan);
 const canMentor=u=>active(u)&&u.plan==='elite';
 function stats(days,goal){
   const g=goal*60,now=new Date(),ym=now.toISOString().slice(0,7);let tot=0,met=0,dcount=0;
@@ -168,19 +168,26 @@ function navBar(){const t=[['dash','🏠','Home'],['learn','▶️','Recorded'],
   return`<nav>${t.map(([v,i,l])=>`<button class="${S.view===v?'on':''}" data-act="go" data-v="${v}"><span>${i}</span>${l}</button>`).join('')}</nav>`}
 function view(){
   const v=S.view,u=S.user;
-  if(!u&&!['home','auth','admin'].includes(v))return viewAuth();
-  return({home:viewHome,auth:viewAuth,dash:viewDash,learn:viewLearn,live:viewLive,ai:viewAI,mentor:viewMentor,pay:viewPay,parent:viewParent,admin:viewAdmin}[v]||viewHome)();
+  if(!u&&!['home','auth','admin','contact'].includes(v))return viewAuth();
+  return({home:viewHome,contact:viewContact,auth:viewAuth,dash:viewDash,learn:viewLearn,live:viewLive,ai:viewAI,mentor:viewMentor,pay:viewPay,parent:viewParent,admin:viewAdmin}[v]||viewHome)();
 }
 function viewHome(){return`
 <div class="hero"><span class="pill">Smart learning • Daily discipline • Real mentorship</span>
 <h1 style="margin:12px 0">Learn every day.<br><span style="color:var(--gold)">Parents stay informed.</span></h1>
 <p class="mut">Recorded + live classes, AI-generated practice questions, a daily watch-time goal, and automatic updates to parents.</p>
-<div class="row" style="margin-top:16px"><button class="btn" data-act="go" data-v="auth">Start free 1-day trial</button><a class="btn alt" style="text-decoration:none" href="https://wa.me/${CFG.wa}" target="_blank">Chat with owner</a></div></div>
+<div class="row" style="margin-top:16px"><button class="btn" data-act="go" data-v="auth">Start 2-day trial for ₹19</button><button class="btn alt" data-act="go" data-v="contact">Message the owner</button></div></div>
 <div class="grid">
 ${[['🧠','AI Practice Questions','Unlimited MCQs on any subject, topic and difficulty.'],['⏱️','Daily Watch-Time Goal','Tracks study time. Missed the goal? Parents are informed on WhatsApp.'],['📊','Monthly Reports','Daily progress and a monthly report for parents.'],['🔴','Live + Recorded Classes','Join live or learn anytime from recordings.'],['🎓','Personal Mentorship','1:1 guidance directly from the owner.'],['💳','Easy UPI Payment','Pay by UPI, activate within minutes.']].map(x=>`<div class="card"><div style="font-size:28px">${x[0]}</div><h3>${x[1]}</h3><p class="mut">${x[2]}</p></div>`).join('')}</div>
 <h2 style="margin-top:24px">Plans</h2><div class="grid">${planCards()}</div>
 <p class="mut" style="margin-top:20px;text-align:center">${D.mode==='demo'?'Demo mode (data stays in this browser). ':''}<a href="#" data-act="go" data-v="admin">Owner login</a></p>`}
-function planCards(){return CFG.plans.map(p=>`<div class="card"><h3>${p.name}</h3><div class="price">₹${p.price}<span class="mut">/month</span></div><p class="mut">${p.desc}</p></div>`).join('')}
+function planCards(){return CFG.plans.map(p=>`<div class="card"><h3>${p.name}</h3><div class="price">₹${p.price}<span class="mut">${p.days<30?'/ '+p.days+' days':'/month'}</span></div><p class="mut">${p.desc}</p></div>`).join('')}
+function viewContact(){return`
+<div class="card" style="max-width:460px;margin:20px auto"><h2>Message the owner</h2>
+<p class="mut">Send your question. The owner will reply to your number on WhatsApp.</p>
+<form data-form="contact"><label>Your name</label><input name="name" required maxlength="60">
+<label>Your mobile number</label><input name="phone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required>
+<label>Message</label><textarea name="message" rows="4" maxlength="500" required></textarea>
+<button class="btn" style="width:100%">Send message</button></form></div>`}
 function viewAuth(){const reg=S.authReg;return`
 <div class="card" style="max-width:420px;margin:20px auto"><h2>${reg?'Create student account':'Student login'}</h2>
 <form data-form="${reg?'register':'login'}">
@@ -194,7 +201,8 @@ function viewDash(){const u=S.user,g=S.prog?.goalMin||CFG.goalMin,st=stats(S.pro
 ${timerBar()}
 <div class="grid"><div class="card"><div class="mut">Current streak</div><div class="price">🔥 ${st.streak} days</div></div>
 <div class="card"><div class="mut">This month</div><div class="price">${mins(st.tot)} min</div><div class="mut">${st.met} days goal met</div></div></div>
-${!active(u)?`<div class="card"><h3>Unlock classes</h3><p class="mut">Take the free 1-day trial or choose a plan.</p><div class="row"><button class="btn" data-act="trial">Start free trial</button><button class="btn alt" data-act="go" data-v="pay">View plans</button></div></div>`:''}
+${!active(u)?`<div class="card"><h3>Unlock classes</h3><p class="mut">${u.trialUsed?'Choose a plan to continue learning.':'Try everything for 2 days at just ₹19, or choose a plan.'}</p><div class="row">${u.trialUsed?'':'<button class="btn" data-act="buyTrial">2-day trial ₹19</button>'}<button class="btn alt" data-act="go" data-v="pay">View plans</button></div></div>`:''}
+${canMentor(u)&&S.ownerWa?`<div class="card"><h3>Elite: chat with the owner</h3><p class="mut">Chat with the owner directly on WhatsApp.</p><a class="btn" style="text-decoration:none;display:inline-block" target="_blank" href="https://wa.me/${S.ownerWa}?text=${encodeURIComponent('Hi, I am '+u.name+' from Aurion EdTech.')}">Chat on WhatsApp</a></div>`:''}
 <div class="card"><h3>Your daily goal</h3><p class="mut">Watch ${g} minutes of classes every day. If the goal isn't met by evening, your parent is informed on WhatsApp.</p></div>`}
 function locked(msg){return`<div class="card"><h3>🔒 ${msg}</h3><button class="btn" data-act="go" data-v="pay">Unlock</button></div>`}
 function viewLearn(){const u=S.user;if(!active(u))return locked('Recorded classes need an active plan');
@@ -216,9 +224,9 @@ ${S.qs?S.qs.map((q,i)=>`<div class="q"><b>${i+1}. ${esc(q.q)}</b>${q.options.map
 ${S.qs&&Object.keys(S.answers).length===S.qs.length?`<div class="card"><b>Score: ${S.qs.filter((q,i)=>S.answers[i]===q.answer).length} / ${S.qs.length}</b></div>`:''}`}
 function viewMentor(){const u=S.user;
   return`<h2>Personal mentorship</h2><div class="card"><p class="mut">Get 1:1 guidance directly from the owner: study plans, doubt-solving, career advice.</p>
-${canMentor(u)?`<form data-form="mentor"><label>What do you need help with?</label><textarea name="msg" rows="3" required></textarea><div class="row"><button class="btn">Request session</button><a class="btn alt" style="text-decoration:none" target="_blank" href="https://wa.me/${CFG.wa}?text=${encodeURIComponent('Hi, I am '+u.name+' from Aurion EdTech. I need mentorship.')}">WhatsApp owner</a></div></form>`:`<p>🔒 Included in the <b>Elite</b> plan.</p><button class="btn" data-act="go" data-v="pay">Upgrade</button>`}</div>`}
+${canMentor(u)?`<form data-form="mentor"><label>What do you need help with?</label><textarea name="msg" rows="3" required></textarea><div class="row"><button class="btn">Request session</button>${S.ownerWa?`<a class="btn alt" style="text-decoration:none" target="_blank" href="https://wa.me/${S.ownerWa}?text=${encodeURIComponent('Hi, I am '+u.name+' from Aurion EdTech. I need mentorship.')}">WhatsApp owner</a>`:''}</div></form>`:`<p>🔒 Included in the <b>Elite</b> plan.</p><button class="btn" data-act="go" data-v="pay">Upgrade</button>`}</div>`}
 function viewPay(){const u=S.user;
-  return`<h2>Choose a plan</h2><div class="grid">${CFG.plans.map(p=>`<div class="card"><h3>${p.name}</h3><div class="price">₹${p.price}</div><p class="mut">${p.desc}</p><button class="btn" data-act="selPlan" data-id="${p.id}">Pay ₹${p.price}</button></div>`).join('')}</div>
+  return`<h2>Choose a plan</h2><div class="grid">${CFG.plans.filter(p=>p.id!=='trial'||(!u.trialUsed&&!active(u))).map(p=>`<div class="card"><h3>${p.name}</h3><div class="price">₹${p.price}</div><p class="mut">${p.desc}</p><button class="btn" data-act="selPlan" data-id="${p.id}">Pay ₹${p.price}</button></div>`).join('')}</div>
 ${S.selPlan?payBox():''}`}
 function upiLink(p){return`upi://pay?pa=${encodeURIComponent(CFG.upi)}&pn=${encodeURIComponent(CFG.payee)}&am=${p.price}&cu=INR&tn=${encodeURIComponent('Aurion '+p.name)}`}
 function payBox(){const p=CFG.plans.find(x=>x.id===S.selPlan);
@@ -236,7 +244,7 @@ function viewParent(){const g=S.prog?.goalMin||CFG.goalMin,days=S.prog?.days||{}
 <div class="card"><h3>Auto alerts</h3><p class="mut">If today's watch time is below ${g} minutes, the parent is informed on WhatsApp by the academy. A full monthly report is shared at the start of each month.</p></div>`}
 function viewAdmin(){
   if(!S.adminKey)return`<div class="card" style="max-width:380px;margin:30px auto"><h2>Owner login</h2><form data-form="adminlogin"><label>Owner key</label><input name="key" type="password" required><button class="btn" style="width:100%">Enter</button></form></div>`;
-  const a=S.adminData||{students:[],payments:[],mentor:[]};
+  const a=S.adminData||{students:[],payments:[],mentor:[],contacts:[]};a.contacts=a.contacts||[];
   return`<h2>Owner panel</h2>
 <div class="card"><h3>Payments to verify</h3>${a.payments.filter(p=>p.status==='pending').map(p=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(p.name||p.studentId)} • ${esc(p.plan)} • ₹${p.amount} • UTR ${esc(p.utr)}</span><button class="btn sm" data-act="approve" data-id="${p.id}">Approve</button></div>`).join('')||'<p class="mut">None pending</p>'}
 <p class="mut">Check the UTR in your UPI app before approving.</p></div>
@@ -245,7 +253,8 @@ function viewAdmin(){
 <div class="card"><h3>Parent alerts (WhatsApp)</h3><p class="mut">Tap a button to see parents to message. Each name opens WhatsApp with the message ready, so just press send.</p>
 <div class="row"><button class="btn" data-act="alerts" data-kind="daily">Today: goal not met</button><button class="btn alt" data-act="alerts" data-kind="monthly">Monthly reports</button></div><div id="alertout" style="margin-top:10px"></div></div>
 <div class="card"><h3>Students (${a.students.length})</h3><table><tr><th>Name</th><th>Class</th><th>Parent</th><th>Plan</th></tr>${a.students.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.cls)}</td><td>${esc(s.parentPhone)}</td><td>${esc(s.plan||'-')}</td></tr>`).join('')}</table></div>
-<div class="card"><h3>Mentorship requests</h3>${a.mentor.map(m=>`<p><b>${esc(m.name)}</b>: ${esc(m.msg)}</p>`).join('')||'<p class="mut">None</p>'}</div>`}
+<div class="card"><h3>Messages from visitors</h3>${a.contacts.map(c=>`<div class="row" style="justify-content:space-between;margin:8px 0"><span><b>${esc(c.name)}</b> (${esc(c.phone)}): ${esc(c.message)}</span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(c.phone)}">Reply on WhatsApp</a></div>`).join('')||'<p class="mut">None</p>'}</div>
+<div class="card"><h3>Mentorship requests</h3>${a.mentor.map(m=>`<div class="row" style="justify-content:space-between;margin:8px 0"><span><b>${esc(m.name)}</b>: ${esc(m.msg)}</span>${m.phone?`<a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(m.phone)}">Reply on WhatsApp</a>`:''}</div>`).join('')||'<p class="mut">None</p>'}</div>`}
 
 /* ================= events ================= */
 let ytp=null;
@@ -263,17 +272,18 @@ async function load(){
   try{S.user={...S.user,...(await D.me(S.user))};LS.set('aurion_user',S.user)}catch{}
   try{S.prog=await D.progress(S.user)}catch{S.prog={days:{},goalMin:CFG.goalMin}}
   try{S.content=await D.content()}catch{}
+  try{S.ownerWa=(canMentor(S.user)&&D.mode==='server')?(await D.srv('/owner-contact')).wa:null}catch{S.ownerWa=null}
 }
 async function go(v){flush();S.playing=false;if(v!=='live')S.liveRoom=null;if(v!=='learn')S.watching=null;S.view=v;
   if(S.user&&v!=='home')await load();
   if(v==='admin'&&S.adminKey)await refreshAdmin();
   render()}
-async function refreshAdmin(){try{S.adminData={students:await D.admin.students(),payments:await D.admin.payments(),mentor:await D.admin.mentorReqs()}}catch(e){toast(e.message);S.adminKey=null}}
+async function refreshAdmin(){try{S.adminData={students:await D.admin.students(),payments:await D.admin.payments(),mentor:await D.admin.mentorReqs(),contacts:await D.admin.contacts()}}catch(e){toast(e.message);S.adminKey=null}}
 const acts={
   go:a=>go(a.dataset.v),
   logout(){flush();S.user=null;D.token=null;LS.set('aurion_user',null);S.view='home';render()},
   toggleReg(){S.authReg=!S.authReg;render()},
-  async trial(){try{await D.trial(S.user);await load();toast('1-day trial activated 🎉');render()}catch(e){toast(e.message)}},
+  buyTrial(){S.selPlan='trial';go('pay')},
   play(a){S.watching=S.content.recorded.find(c=>c.id===a.dataset.id);S.playing=false;render();window.scrollTo(0,0)},
   joinLive(a){S.liveRoom=a.dataset.room;render()},
   leaveLive(){S.liveRoom=null;S.playing=false;flush();render()},
@@ -293,6 +303,7 @@ document.addEventListener('submit',async e=>{
       S.user={...u,token:D.token};LS.set('aurion_user',S.user);await go('dash');toast('Welcome '+u.name)}
     else if(k==='genq'){toast('Generating…');const r=await D.genQ({...v,cls:S.user.cls});S.qs=r.questions;S.answers={};if(r.demo)toast('Demo questions. Connect the backend for real AI.');render()}
     else if(k==='pay'){await D.pay(S.user,S.selPlan,v.utr);S.selPlan=null;toast('Submitted! Owner will verify and activate.');render()}
+    else if(k==='contact'){if(!/^\d{10}$/.test(v.phone))throw new Error('Enter a 10-digit number');await D.contact(v);f.reset();toast('Message sent. The owner will contact you.')}
     else if(k==='mentor'){await D.mentor(S.user,v.msg);f.reset();toast('Request sent to the owner')}
     else if(k==='adminlogin'){S.adminKey=v.key;if(D.mode==='demo'&&v.key!==CFG.adminKey){S.adminKey=null;throw new Error('Wrong key')}await go('admin')}
     else if(k==='addrec'){if(!ytId(v.url))throw new Error('Invalid YouTube link');await D.admin.add('recorded',v);toast('Lecture added');f.reset()}
