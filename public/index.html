@@ -49,9 +49,9 @@ const CFG={
   goalMin:60,                    // daily watch-time goal (minutes)
   adminKey:'admin123',           // demo-mode owner key (server mode uses ADMIN_KEY from .env)
   plans:[
-    {id:'trial',name:'2-Day Trial',price:19,days:2,desc:'Recorded + Live classes + AI practice for 2 days (one time only)'},
-    {id:'basic',name:'Starter',price:499,days:30,desc:'Recorded classes + AI practice questions'},
-    {id:'pro',name:'Pro',price:999,days:30,desc:'Recorded + Live classes + AI practice + parent reports'},
+    {id:'trial',name:'2-Day Trial',price:19,days:2,desc:'Recorded + Live classes + MCQ tests for 2 days (one time only)'},
+    {id:'basic',name:'Starter',price:499,days:30,desc:'Recorded classes + MCQ tests'},
+    {id:'pro',name:'Pro',price:999,days:30,desc:'Recorded + Live classes + MCQ tests + parent reports'},
     {id:'elite',name:'Elite',price:1999,days:30,desc:'Everything + 1:1 mentorship with the owner'}
   ]
 };
@@ -183,12 +183,12 @@ function render(){
   $('#app').innerHTML=`<header><div class="logo">Aurion <b>EdTech</b></div><div>${u?`<button class="btn alt sm" data-act="logout">Logout</button>`:`<button class="btn sm" data-act="go" data-v="auth">Login / Join</button>`}</div></header><div class="wrap">${view()}<p class="mut" style="text-align:center;margin:28px 0 8px">© ${new Date().getFullYear()} Aurion EdTech<br>Developed by concept of <b style="color:var(--gold)">Irfan Ansari</b></p></div>${u?navBar():''}`;
   after();
 }
-function navBar(){const t=[['dash','🏠','Home'],['learn','▶️','Recorded'],['live','🔴','Live'],['ai','🧠','AI Quiz'],['tests','🧪','Tests'],['mentor','🎓','Mentor'],['pay','💳','Pay'],['parent','👪','Parent']];
+function navBar(){const t=[['dash','🏠','Home'],['learn','▶️','Recorded'],['live','🔴','Live'],['tests','🧪','Tests'],['mentor','🎓','Mentor'],['pay','💳','Pay'],['parent','👪','Parent']];
   return`<nav>${t.map(([v,i,l])=>`<button class="${S.view===v?'on':''}" data-act="go" data-v="${v}"><span>${i}</span>${l}</button>`).join('')}</nav>`}
 function view(){
   const v=S.view,u=S.user;
   if(!u&&!['home','auth','admin','contact'].includes(v))return viewAuth();
-  return({home:viewHome,tests:viewTests,contact:viewContact,auth:viewAuth,dash:viewDash,learn:viewLearn,live:viewLive,ai:viewAI,mentor:viewMentor,pay:viewPay,parent:viewParent,admin:viewAdmin}[v]||viewHome)();
+  return({home:viewHome,tests:viewTests,contact:viewContact,auth:viewAuth,dash:viewDash,learn:viewLearn,live:viewLive,mentor:viewMentor,pay:viewPay,parent:viewParent,admin:viewAdmin}[v]||viewHome)();
 }
 function viewHome(){return`
 <div class="hero"><span class="pill">Smart learning • Daily discipline • Real mentorship</span>
@@ -196,7 +196,7 @@ function viewHome(){return`
 <p class="mut">Recorded + live classes, AI-generated practice questions, a daily watch-time goal, and automatic updates to parents.</p>
 <div class="row" style="margin-top:16px"><button class="btn" data-act="go" data-v="auth">Start 2-day trial for ₹19</button><button class="btn alt" data-act="go" data-v="contact">Message the owner</button></div></div>
 <div class="grid">
-${[['🧠','AI Practice Questions','Unlimited MCQs on any subject, topic and difficulty.'],['⏱️','Daily Watch-Time Goal','Tracks study time. Missed the goal? Parents are informed on WhatsApp.'],['📊','Monthly Reports','Daily progress and a monthly report for parents.'],['🔴','Live + Recorded Classes','Join live or learn anytime from recordings.'],['🎓','Personal Mentorship','1:1 guidance directly from the owner.'],['💳','Easy UPI Payment','Pay by UPI, activate within minutes.']].map(x=>`<div class="card"><div style="font-size:28px">${x[0]}</div><h3>${x[1]}</h3><p class="mut">${x[2]}</p></div>`).join('')}</div>
+${[['🧪','MCQ Tests','Subject tests with instant score and result sent to parents.'],['⏱️','Daily Watch-Time Goal','Tracks study time. Missed the goal? Parents are informed on WhatsApp.'],['📊','Monthly Reports','Daily progress and a monthly report for parents.'],['🔴','Live + Recorded Classes','Join live or learn anytime from recordings.'],['🎓','Personal Mentorship','1:1 guidance directly from the owner.'],['💳','Easy UPI Payment','Pay by UPI, activate within minutes.']].map(x=>`<div class="card"><div style="font-size:28px">${x[0]}</div><h3>${x[1]}</h3><p class="mut">${x[2]}</p></div>`).join('')}</div>
 <h2 style="margin-top:24px">Plans</h2><div class="grid">${planCards()}</div>
 <p class="mut" style="margin-top:20px;text-align:center">${D.mode==='demo'?'Demo mode (data stays in this browser). ':''}<a href="#" data-act="go" data-v="admin">Owner login</a></p>`}
 function planCards(){return CFG.plans.map(p=>`<div class="card"><h3>${p.name}</h3><div class="price">₹${p.price}<span class="mut">${p.days<30?'/ '+p.days+' days':'/month'}</span></div><p class="mut">${p.desc}</p></div>`).join('')}
