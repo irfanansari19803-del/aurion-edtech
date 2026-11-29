@@ -28,6 +28,7 @@ nav button{flex:1;background:none;border:0;color:var(--mut);padding:10px 2px;fon
 .days small{position:absolute;bottom:-18px;left:0;right:0;text-align:center;font-size:10px;color:var(--mut)}
 .q{background:var(--card2);padding:12px;border-radius:12px;margin:10px 0}.opt{display:block;width:100%;text-align:left;background:#10173a;border:1px solid #2c386b;color:var(--txt);padding:9px;border-radius:10px;margin:5px 0;cursor:pointer}
 .opt.right{border-color:var(--ok);background:#12382c}.opt.wrong{border-color:var(--bad);background:#3a1620}
+.opt.sel{border-color:var(--gold);background:#2a2410}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.tag{font-size:11px;background:#2c386b;padding:2px 8px;border-radius:99px}
 iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#000}
 .timer{position:sticky;top:58px;z-index:4;background:var(--card2);border-radius:12px;padding:8px 12px;margin:8px 0;border:1px solid #2c386b}
@@ -64,13 +65,14 @@ const uid=()=>Math.random().toString(36).slice(2,10);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mins=s=>Math.floor(s/60);
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),3200)}
+function liveYt(r){return /youtu/.test(String(r))?ytId(r):null}
 function ytId(u){const m=String(u).match(/(?:v=|youtu\.be\/|embed\/)([\w-]{11})/);return m?m[1]:(/^[\w-]{11}$/.test(u)?u:null)}
 
 /* ================= data layer: server mode or demo mode ================= */
 const D={mode:'demo',token:null,
   async init(){try{const r=await fetch('/api/health');if(r.ok&&(await r.json()).ok)this.mode='server'}catch{this.mode='demo'}},
   async srv(path,method='GET',body,extra={}){
-    const r=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json','x-token':this.token||'',...extra},body:body?JSON.stringify(body):undefined});
+    const r=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json','x-token':this.token||'',...extra},body:body?JSON.stringify(body):undefined,keepalive:true});
     const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Request failed');return j},
   db(){return LS.get('aurion_db',{students:[],payments:[],recorded:[],live:[],mentor:[],alerts:[]})},
   save(d){LS.set('aurion_db',d)},
@@ -102,6 +104,20 @@ const D={mode:'demo',token:null,
   async mentor(u,msg){
     if(this.mode==='server')return this.srv('/mentor-request','POST',{message:msg});
     const d=this.db();d.mentor.push({id:uid(),name:u.name,phone:u.phone,msg,at:Date.now()});this.save(d)},
+  async tests(u){
+    if(this.mode==='server')return(await this.srv('/tests')).tests;
+    const d=this.db();d.results=d.results||[];
+    return(d.tests||[]).map(t=>({id:t.id,title:t.title,subject:t.subject,count:t.questions.length,done:d.results.find(r=>r.testId===t.id&&r.studentId===u.id)||null}))},
+  async testQs(u,id){
+    if(this.mode==='server')return(await this.srv('/tests/'+id)).test;
+    const t=(this.db().tests||[]).find(x=>x.id===id);return{id:t.id,title:t.title,questions:t.questions.map(q=>({q:q.q,options:q.options}))}},
+  async submitTest(u,id,answers){
+    if(this.mode==='server')return this.srv('/tests/'+id+'/submit','POST',{answers});
+    const d=this.db();d.results=d.results||[];const t=d.tests.find(x=>x.id===id);
+    if(d.results.some(r=>r.testId===id&&r.studentId===u.id))throw new Error('You already submitted this test');
+    const score=t.questions.filter((q,i)=>answers[i]===q.answer).length;
+    d.results.push({id:uid(),testId:id,testTitle:t.title,studentId:u.id,name:u.name,parentPhone:u.parentPhone,score,total:t.questions.length,at:Date.now()});this.save(d);
+    return{score,total:t.questions.length,answers:t.questions.map(q=>q.answer)}},
   async contact(v){
     if(this.mode==='server')return this.srv('/contact','POST',v);
     const d=this.db();d.contacts=d.contacts||[];d.contacts.push({id:uid(),...v,at:Date.now()});this.save(d)},
@@ -123,6 +139,8 @@ const D={mode:'demo',token:null,
         if(kind==='daily'){const m=mins(s.watch[today()]||0);return m<CFG.goalMin?[{name:s.name,parentPhone:s.parentPhone,msg:smsText(s,m)}]:[]}
         let tot=0,met=0,days=0;Object.entries(s.watch).forEach(([d,sec])=>{if(d.startsWith(ym)){tot+=sec;days++;if(sec>=CFG.goalMin*60)met++}});
         return days?[{name:s.name,parentPhone:s.parentPhone,msg:`${CFG.brand} monthly report (${ym}) for ${s.name}: studied ${days} days, ${(tot/3600).toFixed(1)} hrs total, daily goal met on ${met} days.`}]:[]})},
+    async addTest(t){if(D.mode==='server')return D.srv('/admin/tests','POST',t,this.h());const d=D.db();d.tests=d.tests||[];d.tests.push({id:uid(),...t,at:Date.now()});D.save(d)},
+    async results(){if(D.mode==='server')return(await D.srv('/admin/results','GET',null,this.h())).results;return D.db().results||[]},
     async contacts(){if(D.mode==='server')return(await D.srv('/admin/contacts','GET',null,this.h())).contacts;return D.db().contacts||[]},
     async mentorReqs(){if(D.mode==='server')return(await D.srv('/admin/mentor','GET',null,this.h())).requests;return D.db().mentor}
   }
@@ -132,6 +150,7 @@ const smsText=(s,m)=>`${CFG.brand}: ${s.name} has watched only ${m} of ${CFG.goa
 /* ================= state ================= */
 const S={view:'home',user:LS.get('aurion_user',null),prog:null,content:{recorded:[],live:[]},adminKey:null,
   qs:null,answers:{},playing:false,pending:0,tick:0,watching:null,adminData:null};
+S.tests=[];S.test=null;S.testAns={};S.testRes=null;
 if(S.user){D.token=S.user.token||null}
 
 /* ================= watch-time tracker ================= */
@@ -139,7 +158,7 @@ setInterval(()=>{
   if(!S.user||!S.playing||document.hidden)return;
   S.pending++;S.tick++;
   const el=$('#wt');if(el)updateTimer();
-  if(S.pending>=15){const n=S.pending;S.pending=0;D.watch(S.user,n).then(()=>{if(S.prog){const k=today();S.prog.days[k]=(S.prog.days[k]||0)+n}})}
+  if(S.pending>=60){const n=S.pending;S.pending=0;D.watch(S.user,n).then(()=>{if(S.prog){const k=today();S.prog.days[k]=(S.prog.days[k]||0)+n}})}
 },1000);
 function flush(){if(S.pending>0&&S.user){const n=S.pending;S.pending=0;D.watch(S.user,n);if(S.prog){const k=today();S.prog.days[k]=(S.prog.days[k]||0)+n}}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
@@ -164,12 +183,12 @@ function render(){
   $('#app').innerHTML=`<header><div class="logo">Aurion <b>EdTech</b></div><div>${u?`<button class="btn alt sm" data-act="logout">Logout</button>`:`<button class="btn sm" data-act="go" data-v="auth">Login / Join</button>`}</div></header><div class="wrap">${view()}<p class="mut" style="text-align:center;margin:28px 0 8px">© ${new Date().getFullYear()} Aurion EdTech<br>Developed by concept of <b style="color:var(--gold)">Irfan Ansari</b></p></div>${u?navBar():''}`;
   after();
 }
-function navBar(){const t=[['dash','🏠','Home'],['learn','▶️','Recorded'],['live','🔴','Live'],['ai','🧠','AI Quiz'],['mentor','🎓','Mentor'],['pay','💳','Pay'],['parent','👪','Parent']];
+function navBar(){const t=[['dash','🏠','Home'],['learn','▶️','Recorded'],['live','🔴','Live'],['ai','🧠','AI Quiz'],['tests','🧪','Tests'],['mentor','🎓','Mentor'],['pay','💳','Pay'],['parent','👪','Parent']];
   return`<nav>${t.map(([v,i,l])=>`<button class="${S.view===v?'on':''}" data-act="go" data-v="${v}"><span>${i}</span>${l}</button>`).join('')}</nav>`}
 function view(){
   const v=S.view,u=S.user;
   if(!u&&!['home','auth','admin','contact'].includes(v))return viewAuth();
-  return({home:viewHome,contact:viewContact,auth:viewAuth,dash:viewDash,learn:viewLearn,live:viewLive,ai:viewAI,mentor:viewMentor,pay:viewPay,parent:viewParent,admin:viewAdmin}[v]||viewHome)();
+  return({home:viewHome,tests:viewTests,contact:viewContact,auth:viewAuth,dash:viewDash,learn:viewLearn,live:viewLive,ai:viewAI,mentor:viewMentor,pay:viewPay,parent:viewParent,admin:viewAdmin}[v]||viewHome)();
 }
 function viewHome(){return`
 <div class="hero"><span class="pill">Smart learning • Daily discipline • Real mentorship</span>
@@ -213,7 +232,7 @@ ${list.length?list.map(c=>`<div class="card row" style="justify-content:space-be
 function viewLive(){const u=S.user;if(!canLive(u))return locked('Live classes are in Pro & Elite plans');
   const list=S.content.live;
   return`<h2>Live classes</h2>${timerBar()}
-${S.liveRoom?`<div class="card"><iframe allow="camera;microphone;fullscreen;display-capture" src="https://meet.jit.si/${encodeURIComponent(S.liveRoom)}#userInfo.displayName=%22${encodeURIComponent(u.name)}%22"></iframe><button class="btn alt sm" style="margin-top:8px" data-act="leaveLive">Leave class</button></div>`:''}
+${S.liveRoom?`<div class="card">${liveYt(S.liveRoom)?`<iframe allow="autoplay;fullscreen;encrypted-media" src="https://www.youtube.com/embed/${liveYt(S.liveRoom)}?autoplay=1&rel=0"></iframe>`:`<iframe allow="camera;microphone;fullscreen;display-capture" src="https://meet.jit.si/${encodeURIComponent(S.liveRoom)}#userInfo.displayName=%22${encodeURIComponent(u.name)}%22"></iframe>`}<button class="btn alt sm" style="margin-top:8px" data-act="leaveLive">Leave class</button></div>`:''}
 ${list.length?list.map(c=>`<div class="card row" style="justify-content:space-between"><div><h3>${esc(c.title)}</h3><span class="mut">${esc(c.time||'')}</span></div><button class="btn sm" data-act="joinLive" data-room="${esc(c.room)}">Join</button></div>`).join(''):`<div class="card mut">No live classes scheduled yet.</div>`}`}
 function viewAI(){const u=S.user;if(!active(u))return locked('AI practice needs an active plan');
   return`<h2>AI practice questions</h2><div class="card"><form data-form="genq">
@@ -222,6 +241,26 @@ function viewAI(){const u=S.user;if(!active(u))return locked('AI practice needs 
 <button class="btn" style="width:100%">Generate with AI</button></form></div>
 ${S.qs?S.qs.map((q,i)=>`<div class="q"><b>${i+1}. ${esc(q.q)}</b>${q.options.map((o,j)=>{const a=S.answers[i];const cls=a===undefined?'':(j===q.answer?'right':(j===a?'wrong':''));return`<button class="opt ${cls}" data-act="ans" data-i="${i}" data-j="${j}">${esc(o)}</button>`}).join('')}${S.answers[i]!==undefined?`<div class="mut">💡 ${esc(q.explanation||'')}</div>`:''}</div>`).join(''):''}
 ${S.qs&&Object.keys(S.answers).length===S.qs.length?`<div class="card"><b>Score: ${S.qs.filter((q,i)=>S.answers[i]===q.answer).length} / ${S.qs.length}</b></div>`:''}`}
+const resultMsg=(n,t,s,tot)=>`Aurion EdTech test result: ${n} scored ${s}/${tot} in "${t}".`;
+function parseMcq(txt){
+  const qs=[];let cur=null;
+  const push=()=>{if(!cur)return;if(!cur.q||cur.options.length!==4||cur.answer<0)throw new Error('Check this question: '+(cur.q||'(empty)').slice(0,40));qs.push(cur);cur=null};
+  txt.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).forEach(l=>{
+    let m;
+    if(m=l.match(/^(?:Q(?:uestion)?\s*\d*\s*[:.)\-]|\d+\s*[.)])\s*(.+)/i)){push();cur={q:m[1],options:[],answer:-1}}
+    else if(cur&&(m=l.match(/^Ans(?:wer)?\s*[:\-]?\s*\(?([A-D])\)?/i))){cur.answer='ABCD'.indexOf(m[1].toUpperCase())}
+    else if(cur&&(m=l.match(/^\(?([A-D])[).:]\s*(.+)/i))){cur.options.push(m[2])}
+  });
+  push();
+  if(!qs.length)throw new Error('No questions found. Use the format shown below the box.');
+  return qs}
+function viewTests(){const u=S.user;if(!active(u))return locked('Tests need an active plan');
+  if(S.testRes){const r=S.testRes,t=S.test;return`<h2>${esc(t.title)}</h2>
+<div class="card"><div class="mut">Your score</div><div class="price">${r.score} / ${r.total}</div>
+<div class="row" style="margin-top:10px"><a class="btn" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(u.parentPhone||'')}?text=${encodeURIComponent(resultMsg(u.name,t.title,r.score,r.total))}">Send score to parent on WhatsApp</a><button class="btn alt" data-act="closeTest">Back to tests</button></div></div>
+${t.questions.map((q,i)=>`<div class="q"><b>${i+1}. ${esc(q.q)}</b>${q.options.map((o,j)=>`<div class="opt ${j===r.answers[i]?'right':(j===S.testAns[i]?'wrong':'')}">${esc(o)}</div>`).join('')}</div>`).join('')}`}
+  if(S.test){const t=S.test;return`<h2>${esc(t.title)}</h2>${t.questions.map((q,i)=>`<div class="q"><b>${i+1}. ${esc(q.q)}</b>${q.options.map((o,j)=>`<button class="opt ${S.testAns[i]===j?'sel':''}" data-act="pick" data-i="${i}" data-j="${j}">${esc(o)}</button>`).join('')}</div>`).join('')}<button class="btn" style="width:100%" data-act="submitTest">Submit test (${Object.keys(S.testAns).length}/${t.questions.length} answered)</button>`}
+  return`<h2>Tests</h2>${S.tests.length?S.tests.map(t=>`<div class="card row" style="justify-content:space-between"><div><h3>${esc(t.title)}</h3><span class="tag">${esc(t.subject||'')}</span> <span class="mut">${t.count} questions</span></div>${t.done?`<span class="tag">Score ${t.done.score}/${t.done.total}</span>`:`<button class="btn sm" data-act="startTest" data-id="${t.id}">Start</button>`}</div>`).join(''):'<div class="card mut">No tests yet.</div>'}`}
 function viewMentor(){const u=S.user;
   return`<h2>Personal mentorship</h2><div class="card"><p class="mut">Get 1:1 guidance directly from the owner: study plans, doubt-solving, career advice.</p>
 ${canMentor(u)?`<form data-form="mentor"><label>What do you need help with?</label><textarea name="msg" rows="3" required></textarea><div class="row"><button class="btn">Request session</button>${S.ownerWa?`<a class="btn alt" style="text-decoration:none" target="_blank" href="https://wa.me/${S.ownerWa}?text=${encodeURIComponent('Hi, I am '+u.name+' from Aurion EdTech. I need mentorship.')}">WhatsApp owner</a>`:''}</div></form>`:`<p>🔒 Included in the <b>Elite</b> plan.</p><button class="btn" data-act="go" data-v="pay">Upgrade</button>`}</div>`}
@@ -244,15 +283,17 @@ function viewParent(){const g=S.prog?.goalMin||CFG.goalMin,days=S.prog?.days||{}
 <div class="card"><h3>Auto alerts</h3><p class="mut">If today's watch time is below ${g} minutes, the parent is informed on WhatsApp by the academy. A full monthly report is shared at the start of each month.</p></div>`}
 function viewAdmin(){
   if(!S.adminKey)return`<div class="card" style="max-width:380px;margin:30px auto"><h2>Owner login</h2><form data-form="adminlogin"><label>Owner key</label><input name="key" type="password" required><button class="btn" style="width:100%">Enter</button></form></div>`;
-  const a=S.adminData||{students:[],payments:[],mentor:[],contacts:[]};a.contacts=a.contacts||[];
+  const a=S.adminData||{students:[],payments:[],mentor:[],contacts:[]};a.contacts=a.contacts||[];a.results=a.results||[];
   return`<h2>Owner panel</h2>
 <div class="card"><h3>Payments to verify</h3>${a.payments.filter(p=>p.status==='pending').map(p=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(p.name||p.studentId)} • ${esc(p.plan)} • ₹${p.amount} • UTR ${esc(p.utr)}</span><button class="btn sm" data-act="approve" data-id="${p.id}">Approve</button></div>`).join('')||'<p class="mut">None pending</p>'}
 <p class="mut">Check the UTR in your UPI app before approving.</p></div>
 <div class="card"><h3>Add recorded lecture (YouTube)</h3><form data-form="addrec"><input name="title" placeholder="Title" required><input name="subject" placeholder="Subject"><input name="url" placeholder="YouTube link" required><button class="btn">Add</button></form></div>
-<div class="card"><h3>Schedule live class</h3><form data-form="addlive"><input name="title" placeholder="Title" required><input name="time" placeholder="e.g. Mon 6 PM" required><input name="room" placeholder="Room name (unique, no spaces)" required><button class="btn">Schedule</button></form></div>
+<div class="card"><h3>Schedule live class</h3><form data-form="addlive"><input name="title" placeholder="Title" required><input name="time" placeholder="e.g. Mon 6 PM" required><input name="room" placeholder="YouTube Live link (best for 100+ students) or a Jitsi room name" required><button class="btn">Schedule</button></form></div>
 <div class="card"><h3>Parent alerts (WhatsApp)</h3><p class="mut">Tap a button to see parents to message. Each name opens WhatsApp with the message ready, so just press send.</p>
 <div class="row"><button class="btn" data-act="alerts" data-kind="daily">Today: goal not met</button><button class="btn alt" data-act="alerts" data-kind="monthly">Monthly reports</button></div><div id="alertout" style="margin-top:10px"></div></div>
 <div class="card"><h3>Students (${a.students.length})</h3><table><tr><th>Name</th><th>Class</th><th>Parent</th><th>Plan</th></tr>${a.students.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.cls)}</td><td>${esc(s.parentPhone)}</td><td>${esc(s.plan||'-')}</td></tr>`).join('')}</table></div>
+<div class="card"><h3>Create MCQ test</h3><form data-form="addtest"><input name="title" placeholder="Test title" required><input name="subject" placeholder="Subject"><textarea name="paper" rows="10" placeholder="Q: What is 2+2?&#10;A) 3&#10;B) 4&#10;C) 5&#10;D) 6&#10;Ans: B&#10;&#10;Q: Next question..." required></textarea><button class="btn">Upload test</button></form><p class="mut">Format: Q: question, then options A) B) C) D), then Ans: letter. Leave a blank line between questions.</p></div>
+<div class="card"><h3>Test results</h3>${a.results.slice().reverse().slice(0,50).map(r=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(r.name)}: ${esc(r.testTitle)} <b>${r.score}/${r.total}</b></span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(r.parentPhone)}?text=${encodeURIComponent(resultMsg(r.name,r.testTitle,r.score,r.total))}">Send to parent</a></div>`).join('')||'<p class="mut">None</p>'}</div>
 <div class="card"><h3>Messages from visitors</h3>${a.contacts.map(c=>`<div class="row" style="justify-content:space-between;margin:8px 0"><span><b>${esc(c.name)}</b> (${esc(c.phone)}): ${esc(c.message)}</span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(c.phone)}">Reply on WhatsApp</a></div>`).join('')||'<p class="mut">None</p>'}</div>
 <div class="card"><h3>Mentorship requests</h3>${a.mentor.map(m=>`<div class="row" style="justify-content:space-between;margin:8px 0"><span><b>${esc(m.name)}</b>: ${esc(m.msg)}</span>${m.phone?`<a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(m.phone)}">Reply on WhatsApp</a>`:''}</div>`).join('')||'<p class="mut">None</p>'}</div>`}
 
@@ -274,16 +315,21 @@ async function load(){
   try{S.content=await D.content()}catch{}
   try{S.ownerWa=(canMentor(S.user)&&D.mode==='server')?(await D.srv('/owner-contact')).wa:null}catch{S.ownerWa=null}
 }
-async function go(v){flush();S.playing=false;if(v!=='live')S.liveRoom=null;if(v!=='learn')S.watching=null;S.view=v;
+async function go(v){flush();S.playing=false;if(v!=='live')S.liveRoom=null;if(v!=='learn')S.watching=null;if(v!=='tests'){S.test=null;S.testRes=null;S.testAns={}}S.view=v;
   if(S.user&&v!=='home')await load();
+  if(v==='tests'&&S.user){try{S.tests=await D.tests(S.user)}catch(e){toast(e.message)}}
   if(v==='admin'&&S.adminKey)await refreshAdmin();
   render()}
-async function refreshAdmin(){try{S.adminData={students:await D.admin.students(),payments:await D.admin.payments(),mentor:await D.admin.mentorReqs(),contacts:await D.admin.contacts()}}catch(e){toast(e.message);S.adminKey=null}}
+async function refreshAdmin(){try{S.adminData={students:await D.admin.students(),payments:await D.admin.payments(),mentor:await D.admin.mentorReqs(),contacts:await D.admin.contacts(),results:await D.admin.results()}}catch(e){toast(e.message);S.adminKey=null}}
 const acts={
   go:a=>go(a.dataset.v),
   logout(){flush();S.user=null;D.token=null;LS.set('aurion_user',null);S.view='home';render()},
   toggleReg(){S.authReg=!S.authReg;render()},
   buyTrial(){S.selPlan='trial';go('pay')},
+  async startTest(a){try{S.test=await D.testQs(S.user,a.dataset.id);S.testAns={};S.testRes=null;render();window.scrollTo(0,0)}catch(e){toast(e.message)}},
+  pick(a){S.testAns[+a.dataset.i]=+a.dataset.j;render()},
+  async submitTest(){try{const t=S.test;S.testRes=await D.submitTest(S.user,t.id,t.questions.map((_,i)=>S.testAns[i]??-1));render();window.scrollTo(0,0)}catch(e){toast(e.message)}},
+  async closeTest(){S.test=null;S.testRes=null;S.testAns={};await go('tests')},
   play(a){S.watching=S.content.recorded.find(c=>c.id===a.dataset.id);S.playing=false;render();window.scrollTo(0,0)},
   joinLive(a){S.liveRoom=a.dataset.room;render()},
   leaveLive(){S.liveRoom=null;S.playing=false;flush();render()},
@@ -304,6 +350,7 @@ document.addEventListener('submit',async e=>{
     else if(k==='genq'){toast('Generating…');const r=await D.genQ({...v,cls:S.user.cls});S.qs=r.questions;S.answers={};if(r.demo)toast('Demo questions. Connect the backend for real AI.');render()}
     else if(k==='pay'){await D.pay(S.user,S.selPlan,v.utr);S.selPlan=null;toast('Submitted! Owner will verify and activate.');render()}
     else if(k==='contact'){if(!/^\d{10}$/.test(v.phone))throw new Error('Enter a 10-digit number');await D.contact(v);f.reset();toast('Message sent. The owner will contact you.')}
+    else if(k==='addtest'){const questions=parseMcq(v.paper);await D.admin.addTest({title:v.title,subject:v.subject,questions});toast('Test uploaded: '+questions.length+' questions');f.reset()}
     else if(k==='mentor'){await D.mentor(S.user,v.msg);f.reset();toast('Request sent to the owner')}
     else if(k==='adminlogin'){S.adminKey=v.key;if(D.mode==='demo'&&v.key!==CFG.adminKey){S.adminKey=null;throw new Error('Wrong key')}await go('admin')}
     else if(k==='addrec'){if(!ytId(v.url))throw new Error('Invalid YouTube link');await D.admin.add('recorded',v);toast('Lecture added');f.reset()}
