@@ -19,7 +19,7 @@ const clean = v => String(v || '').replace(/\s+/g, '').replace(/^["']+|["']+$/g,
 const SB_URL = clean(process.env.SUPABASE_URL).replace(/\/+$/, ''), SB_KEY = clean(process.env.SUPABASE_KEY);
 if (SB_URL || SB_KEY) console.log(`Supabase config: host=${SB_URL.replace(/^https?:\/\//, '')} keyStart=${SB_KEY.slice(0, 10)} keyLength=${SB_KEY.length}`);
 const CRON_KEY = process.env.CRON_KEY || ADMIN_KEY;
-let db = { students: {}, payments: [], recorded: [], live: [], mentor: [], alertLog: [], monthlySent: {}, contacts: [] };
+let db = { students: {}, payments: [], recorded: [], live: [], mentor: [], alertLog: [], monthlySent: {}, contacts: [], tests: [], results: [] };
 // New-style keys (sb_secret_...) go only in the apikey header; old JWT keys (eyJ...) also go in Authorization.
 const sbHeaders = { apikey: SB_KEY, ...(String(SB_KEY).startsWith('eyJ') ? { Authorization: 'Bearer ' + SB_KEY } : {}), 'Content-Type': 'application/json' };
 async function loadDb() {
@@ -125,31 +125,56 @@ app.get('/api/content', auth, (req, res) => {
 });
 
 
+/* ---------- AI quiz daily rotation: only N students per day, alternate days ---------- */
+const AI_STUDENTS = +process.env.AI_STUDENTS_PER_DAY || 20, AI_SETS = +process.env.AI_SETS_PER_STUDENT || 3;
+function aiToday() { const k = today(); if (!db.ai || db.ai.date !== k) db.ai = { date: k, ids: [], counts: {} }; return db.ai; }
+function aiCheck(s) {
+  const a = aiToday();
+  if (a.ids.includes(s.id)) return (a.counts[s.id] || 0) >= AI_SETS ? 'Aaj ke liye aapke AI quiz ke sets khatam ho gaye. Kal dobara try karo.' : null;
+  if (s.lastAi === today(new Date(Date.now() - 864e5))) return 'Kal aapne AI quiz use kiya tha, aaj dusre bachchon ki baari hai. Kal aapko phir milega.';
+  if (a.ids.length >= AI_STUDENTS) return `Aaj ke ${AI_STUDENTS} AI quiz slots bhar gaye. Kal try karo.`;
+  return null;
+}
+function aiRecord(s) { const a = aiToday(); if (!a.ids.includes(s.id)) a.ids.push(s.id); a.counts[s.id] = (a.counts[s.id] || 0) + 1; s.lastAi = a.date; save(); }
+
 /* ---------- AI question generation (Claude) ---------- */
 const rate = {};
 app.post('/api/generate-questions', auth, async (req, res) => {
   if (!active(req.s)) return res.status(402).json({ error: 'Plan required' });
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return res.status(500).json({ error: 'AI key not configured on server' });
-  const hr = req.s.id + new Date().getHours();
-  rate[hr] = (rate[hr] || 0) + 1;
-  if (rate[hr] > 20) return res.status(429).json({ error: 'Too many requests this hour' });
+  const gkey = (process.env.GEMINI_API_KEY || '').trim(), key = (process.env.ANTHROPIC_API_KEY || '').trim();
+  if (!gkey && !key) return res.status(500).json({ error: 'AI key not configured on server' });
+  const blocked = aiCheck(req.s);
+  if (blocked) return res.status(429).json({ error: blocked });
   const { subject, topic, difficulty = 'medium', count = 5, cls = '' } = req.body;
   const n = Math.min(+count || 5, 10);
   const prompt = `Create ${n} ${difficulty} multiple-choice questions for a ${String(cls).slice(0, 40)} student.
 Subject: ${String(subject).slice(0, 60)}. Topic: ${String(topic).slice(0, 80)}.
 Return ONLY a JSON array. Each item: {"q": string, "options": [4 strings], "answer": index 0-3, "explanation": short string}.`;
   try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: process.env.AI_MODEL || 'claude-sonnet-5-5', max_tokens: 3000, messages: [{ role: 'user', content: prompt }] })
-    });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error?.message || 'AI error');
-    const text = j.content.map(c => c.text || '').join('');
+    let text;
+    if (gkey) { // Google Gemini (has a free tier)
+      const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'x-goog-api-key': gkey, 'content-type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json' } })
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error?.message || 'Gemini error');
+      text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+    } else { // Anthropic Claude (paid)
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        body: JSON.stringify({ model: process.env.AI_MODEL || 'claude-sonnet-5-5', max_tokens: 3000, messages: [{ role: 'user', content: prompt }] })
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error?.message || 'AI error');
+      text = j.content.map(c => c.text || '').join('');
+    }
     const arr = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1));
     const questions = arr.filter(q => q.q && Array.isArray(q.options) && q.options.length === 4 && Number.isInteger(q.answer));
+    aiRecord(req.s);
     res.json({ questions });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not generate questions, try again' }); }
 });
@@ -202,6 +227,39 @@ app.post('/api/admin/content', admin, (req, res) => {
 });
 app.post('/api/admin/run-daily', admin, async (_, res) => res.json({ sent: await dailyCheck() }));
 app.post('/api/admin/run-monthly', admin, async (_, res) => res.json({ sent: await monthlyReports() }));
+
+/* ---------- MCQ tests made by the owner (no AI cost) ---------- */
+app.post('/api/admin/tests', admin, (req, res) => {
+  const { title, subject, questions } = req.body;
+  if (!title || !Array.isArray(questions) || !questions.length || questions.length > 200) return res.status(400).json({ error: 'Invalid test' });
+  const ok = questions.every(q => q.q && Array.isArray(q.options) && q.options.length === 4 && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < 4);
+  if (!ok) return res.status(400).json({ error: 'Each question needs 4 options and a correct answer' });
+  db.tests.push({ id: uid(), title: String(title).slice(0, 100), subject: String(subject || '').slice(0, 60), at: Date.now(),
+    questions: questions.map(q => ({ q: String(q.q).slice(0, 500), options: q.options.map(o => String(o).slice(0, 200)), answer: q.answer })) });
+  save(); res.json({ ok: true });
+});
+app.get('/api/admin/results', admin, (_, res) => res.json({ results: db.results }));
+app.get('/api/tests', auth, (req, res) => {
+  if (!active(req.s)) return res.status(402).json({ error: 'Plan required' });
+  res.json({ tests: db.tests.map(t => ({ id: t.id, title: t.title, subject: t.subject, count: t.questions.length, done: db.results.find(r => r.testId === t.id && r.studentId === req.s.id) || null })) });
+});
+app.get('/api/tests/:id', auth, (req, res) => {
+  if (!active(req.s)) return res.status(402).json({ error: 'Plan required' });
+  const t = db.tests.find(x => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: 'Test not found' });
+  res.json({ test: { id: t.id, title: t.title, questions: t.questions.map(q => ({ q: q.q, options: q.options })) } });
+});
+app.post('/api/tests/:id/submit', auth, (req, res) => {
+  if (!active(req.s)) return res.status(402).json({ error: 'Plan required' });
+  const t = db.tests.find(x => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: 'Test not found' });
+  if (db.results.some(r => r.testId === t.id && r.studentId === req.s.id)) return res.status(400).json({ error: 'You already submitted this test' });
+  const ans = Array.isArray(req.body.answers) ? req.body.answers : [];
+  const score = t.questions.filter((q, i) => ans[i] === q.answer).length;
+  db.results.push({ id: uid(), testId: t.id, testTitle: t.title, studentId: req.s.id, name: req.s.name, parentPhone: req.s.parentPhone, score, total: t.questions.length, at: Date.now() });
+  save();
+  res.json({ score, total: t.questions.length, answers: t.questions.map(q => q.answer) });
+});
 
 /* ---------- WhatsApp alert lists for the owner (no SMS cost) ---------- */
 app.get('/api/admin/alerts/:kind', admin, (req, res) => {
