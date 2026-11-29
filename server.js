@@ -14,7 +14,10 @@ const DB_FILE = process.env.DB_PATH || path.join(__dirname, 'db.json');
 const PLANS = { basic: { price: 499, days: 30 }, pro: { price: 999, days: 30 }, elite: { price: 1999, days: 30 } }; // keep in sync with index.html
 
 /* ---------- database: Supabase (free) if configured, else local db.json ---------- */
-const SB_URL = process.env.SUPABASE_URL, SB_KEY = process.env.SUPABASE_KEY;
+// Clean pasted values: remove spaces, new lines, quotes and trailing slashes.
+const clean = v => String(v || '').replace(/\s+/g, '').replace(/^["']+|["']+$/g, '');
+const SB_URL = clean(process.env.SUPABASE_URL).replace(/\/+$/, ''), SB_KEY = clean(process.env.SUPABASE_KEY);
+if (SB_URL || SB_KEY) console.log(`Supabase config: host=${SB_URL.replace(/^https?:\/\//, '')} keyStart=${SB_KEY.slice(0, 10)} keyLength=${SB_KEY.length}`);
 const CRON_KEY = process.env.CRON_KEY || ADMIN_KEY;
 let db = { students: {}, payments: [], recorded: [], live: [], mentor: [], alertLog: [], monthlySent: {} };
 // New-style keys (sb_secret_...) go only in the apikey header; old JWT keys (eyJ...) also go in Authorization.
