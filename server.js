@@ -89,7 +89,8 @@ app.post('/api/register', (req, res) => {
   if (!name || !cls || !ten(phone) || !ten(parentPhone) || !/^\d{4}$/.test(pin)) return res.status(400).json({ error: 'Please fill all fields correctly' });
   if (Object.values(db.students).some(s => s.phone === phone)) return res.status(400).json({ error: 'Phone already registered' });
   const salt = uid();
-  const s = { id: uid(), name: String(name).slice(0, 60), cls: String(cls).slice(0, 40), phone, parentPhone, salt, pinHash: hash(pin, salt), token: uid() + uid(), plan: null, paidUntil: 0, trialUsed: false, watch: {} };
+  const grant = Object.values(db.students).filter(x => x.parentPhone === parentPhone && x.trialUsed).length < 2; // 7-day free trial, max 2 per parent number
+  const s = { id: uid(), name: String(name).slice(0, 60), cls: String(cls).slice(0, 40), phone, parentPhone, salt, pinHash: hash(pin, salt), token: uid() + uid(), plan: grant ? 'freetrial' : null, paidUntil: grant ? Date.now() + 7 * 864e5 : 0, trialUsed: grant, watch: {} };
   db.students[s.id] = s; save();
   res.json({ token: s.token, user: pub(s) });
 });
@@ -120,7 +121,7 @@ app.get('/api/progress', auth, (req, res) => res.json({ days: req.s.watch, goalM
 
 app.get('/api/content', auth, (req, res) => {
   if (!active(req.s)) return res.json({ recorded: [], live: [] });
-  const canLive = ['trial', 'pro', 'elite'].includes(req.s.plan);
+  const canLive = ['freetrial', 'trial', 'pro', 'elite'].includes(req.s.plan);
   res.json({ recorded: db.recorded, live: canLive ? db.live : [] });
 });
 
