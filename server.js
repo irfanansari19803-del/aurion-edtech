@@ -239,6 +239,14 @@ app.post('/api/admin/tests', admin, (req, res) => {
     questions: questions.map(q => ({ q: String(q.q).slice(0, 500), options: q.options.map(o => String(o).slice(0, 200)), answer: q.answer })) });
   save(); res.json({ ok: true });
 });
+app.get('/api/admin/tests', admin, (_, res) => res.json({ tests: db.tests.map(t => ({ id: t.id, title: t.title, subject: t.subject, count: t.questions.length })) }));
+app.delete('/api/admin/tests/:id', admin, (req, res) => {
+  const n = db.tests.length;
+  db.tests = db.tests.filter(t => t.id !== req.params.id);
+  if (db.tests.length === n) return res.status(404).json({ error: 'Test not found' });
+  db.results = db.results.filter(r => r.testId !== req.params.id);
+  save(); res.json({ ok: true });
+});
 app.post('/api/admin/students/:id/grant', admin, (req, res) => {
   const s = db.students[req.params.id];
   if (!s) return res.status(404).json({ error: 'Student not found' });
