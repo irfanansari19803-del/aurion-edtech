@@ -142,6 +142,9 @@ const D={mode:'demo',token:null,
         let tot=0,met=0,days=0;Object.entries(s.watch).forEach(([d,sec])=>{if(d.startsWith(ym)){tot+=sec;days++;if(sec>=CFG.goalMin*60)met++}});
         return days?[{name:s.name,parentPhone:s.parentPhone,msg:`${CFG.brand} monthly report (${ym}) for ${s.name}: studied ${days} days, ${(tot/3600).toFixed(1)} hrs total, daily goal met on ${met} days.`}]:[]})},
     async addTest(t){if(D.mode==='server')return D.srv('/admin/tests','POST',t,this.h());const d=D.db();d.tests=d.tests||[];d.tests.push({id:uid(),...t,at:Date.now()});D.save(d)},
+    async grant(id){
+      if(D.mode==='server')return D.srv('/admin/students/'+id+'/grant','POST',{},this.h());
+      const d=D.db(),s=d.students.find(x=>x.id===id);if(!(s.paidUntil>Date.now()))s.plan='freetrial';s.paidUntil=Math.max(Date.now(),s.paidUntil)+7*864e5;s.trialUsed=true;D.save(d)},
     async results(){if(D.mode==='server')return(await D.srv('/admin/results','GET',null,this.h())).results;return D.db().results||[]},
     async contacts(){if(D.mode==='server')return(await D.srv('/admin/contacts','GET',null,this.h())).contacts;return D.db().contacts||[]},
     async mentorReqs(){if(D.mode==='server')return(await D.srv('/admin/mentor','GET',null,this.h())).requests;return D.db().mentor}
@@ -294,7 +297,7 @@ function viewAdmin(){
 <div class="card"><h3>Schedule live class</h3><form data-form="addlive"><input name="title" placeholder="Title" required><input name="time" placeholder="e.g. Mon 6 PM" required><input name="room" placeholder="YouTube Live link (best for 100+ students) or a Jitsi room name" required><button class="btn">Schedule</button></form></div>
 <div class="card"><h3>Parent alerts (WhatsApp)</h3><p class="mut">Tap a button to see parents to message. Each name opens WhatsApp with the message ready, so just press send.</p>
 <div class="row"><button class="btn" data-act="alerts" data-kind="daily">Today: goal not met</button><button class="btn alt" data-act="alerts" data-kind="monthly">Monthly reports</button></div><div id="alertout" style="margin-top:10px"></div></div>
-<div class="card"><h3>Students (${a.students.length})</h3><table><tr><th>Name</th><th>Class</th><th>Parent</th><th>Plan</th></tr>${a.students.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.cls)}</td><td>${esc(s.parentPhone)}</td><td>${esc(s.plan||'-')}</td></tr>`).join('')}</table></div>
+<div class="card"><h3>Students (${a.students.length})</h3><table><tr><th>Name</th><th>Class</th><th>Parent</th><th>Plan</th><th></th></tr>${a.students.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.cls)}</td><td>${esc(s.parentPhone)}</td><td>${esc(s.plan||'-')} <span class="mut">${s.paidUntil>Date.now()?'till '+new Date(s.paidUntil).toLocaleDateString():'inactive'}</span></td><td><button class="btn sm" data-act="grant" data-id="${s.id}">+7 days</button></td></tr>`).join('')}</table></div>
 <div class="card"><h3>Create MCQ test</h3><form data-form="addtest"><input name="title" placeholder="Test title" required><input name="subject" placeholder="Subject"><textarea name="paper" rows="10" placeholder="Q: What is 2+2?&#10;A) 3&#10;B) 4&#10;C) 5&#10;D) 6&#10;Ans: B&#10;&#10;Q: Next question..." required></textarea><button class="btn">Upload test</button></form><p class="mut">Format: Q: question, then options A) B) C) D), then Ans: letter. Leave a blank line between questions.</p></div>
 <div class="card"><h3>Test results</h3>${a.results.slice().reverse().slice(0,50).map(r=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(r.name)}: ${esc(r.testTitle)} <b>${r.score}/${r.total}</b></span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(r.parentPhone)}?text=${encodeURIComponent(resultMsg(r.name,r.testTitle,r.score,r.total))}">Send to parent</a></div>`).join('')||'<p class="mut">None</p>'}</div>
 <div class="card"><h3>Messages from visitors</h3>${a.contacts.map(c=>`<div class="row" style="justify-content:space-between;margin:8px 0"><span><b>${esc(c.name)}</b> (${esc(c.phone)}): ${esc(c.message)}</span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(c.phone)}">Reply on WhatsApp</a></div>`).join('')||'<p class="mut">None</p>'}</div>
@@ -338,6 +341,7 @@ const acts={
   ans(a){const i=+a.dataset.i;if(S.answers[i]===undefined){S.answers[i]=+a.dataset.j;render()}},
   selPlan(a){S.selPlan=a.dataset.id;render();setTimeout(()=>$('#qr')?.scrollIntoView({behavior:'smooth'}),50)},
   async approve(a){try{await D.admin.approve(a.dataset.id);toast('Approved');await refreshAdmin();render()}catch(e){toast(e.message)}},
+  async grant(a){try{await D.admin.grant(a.dataset.id);toast('7 days added');await refreshAdmin();render()}catch(e){toast(e.message)}},
   async alerts(a){try{const list=await D.admin.alerts(a.dataset.kind);
     $('#alertout').innerHTML=list.length?list.map(x=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(x.name)} <span class="mut">(${esc(x.parentPhone)})</span></span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(x.parentPhone)}?text=${encodeURIComponent(x.msg)}">Send on WhatsApp</a></div>`).join(''):'<p class="mut">Nobody to message 🎉</p>'}catch(e){toast(e.message)}}
 };
