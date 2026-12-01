@@ -142,6 +142,8 @@ const D={mode:'demo',token:null,
         let tot=0,met=0,days=0;Object.entries(s.watch).forEach(([d,sec])=>{if(d.startsWith(ym)){tot+=sec;days++;if(sec>=CFG.goalMin*60)met++}});
         return days?[{name:s.name,parentPhone:s.parentPhone,msg:`${CFG.brand} monthly report (${ym}) for ${s.name}: studied ${days} days, ${(tot/3600).toFixed(1)} hrs total, daily goal met on ${met} days.`}]:[]})},
     async addTest(t){if(D.mode==='server')return D.srv('/admin/tests','POST',t,this.h());const d=D.db();d.tests=d.tests||[];d.tests.push({id:uid(),...t,at:Date.now()});D.save(d)},
+    async tests(){if(D.mode==='server')return(await D.srv('/admin/tests','GET',null,this.h())).tests;return(D.db().tests||[]).map(t=>({id:t.id,title:t.title,subject:t.subject,count:t.questions.length}))},
+    async delTest(id){if(D.mode==='server')return D.srv('/admin/tests/'+id,'DELETE',null,this.h());const d=D.db();d.tests=(d.tests||[]).filter(t=>t.id!==id);d.results=(d.results||[]).filter(r=>r.testId!==id);D.save(d)},
     async grant(id){
       if(D.mode==='server')return D.srv('/admin/students/'+id+'/grant','POST',{},this.h());
       const d=D.db(),s=d.students.find(x=>x.id===id);if(!(s.paidUntil>Date.now()))s.plan='freetrial';s.paidUntil=Math.max(Date.now(),s.paidUntil)+7*864e5;s.trialUsed=true;D.save(d)},
@@ -290,7 +292,7 @@ function viewParent(){const g=S.prog?.goalMin||CFG.goalMin,days=S.prog?.days||{}
 <div class="card"><h3>Auto alerts</h3><p class="mut">If today's watch time is below ${g} minutes, the parent is informed on WhatsApp by the academy. A full monthly report is shared at the start of each month.</p></div>`}
 function viewAdmin(){
   if(!S.adminKey)return`<div class="card" style="max-width:380px;margin:30px auto"><h2>Owner login</h2><form data-form="adminlogin"><label>Owner key</label><input name="key" type="password" required><button class="btn" style="width:100%">Enter</button></form></div>`;
-  const a=S.adminData||{students:[],payments:[],mentor:[],contacts:[]};a.contacts=a.contacts||[];a.results=a.results||[];
+  const a=S.adminData||{students:[],payments:[],mentor:[],contacts:[]};a.contacts=a.contacts||[];a.results=a.results||[];a.tests=a.tests||[];
   return`<h2>Owner panel</h2>
 <div class="card"><h3>Payments to verify</h3>${a.payments.filter(p=>p.status==='pending').map(p=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(p.name||p.studentId)} • ${esc(p.plan)} • ₹${p.amount} • UTR ${esc(p.utr)}</span><button class="btn sm" data-act="approve" data-id="${p.id}">Approve</button></div>`).join('')||'<p class="mut">None pending</p>'}
 <p class="mut">Check the UTR in your UPI app before approving.</p></div>
@@ -300,6 +302,7 @@ function viewAdmin(){
 <div class="row"><button class="btn" data-act="alerts" data-kind="daily">Today: goal not met</button><button class="btn alt" data-act="alerts" data-kind="monthly">Monthly reports</button></div><div id="alertout" style="margin-top:10px"></div></div>
 <div class="card"><h3>Students (${a.students.length})</h3><table><tr><th>Name</th><th>Class</th><th>Parent</th><th>Plan</th><th></th></tr>${a.students.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.cls)}</td><td>${esc(s.parentPhone)}</td><td>${esc(s.plan||'-')} <span class="mut">${s.paidUntil>Date.now()?'till '+new Date(s.paidUntil).toLocaleDateString():'inactive'}</span></td><td><button class="btn sm" data-act="grant" data-id="${s.id}">+7 days</button></td></tr>`).join('')}</table></div>
 <div class="card"><h3>Create MCQ test</h3><form data-form="addtest"><input name="title" placeholder="Test title" required><input name="subject" placeholder="Subject"><textarea name="paper" rows="10" placeholder="Q: What is 2+2?&#10;A) 3&#10;B) 4&#10;C) 5&#10;D) 6&#10;Ans: B&#10;&#10;Q: Next question..." required></textarea><button class="btn">Upload test</button></form><p class="mut">Format: Q: question, then options A) B) C) D), then Ans: letter. Leave a blank line between questions.</p></div>
+<div class="card"><h3>Uploaded tests (${a.tests.length})</h3>${a.tests.map(t=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(t.title)} <span class="mut">${esc(t.subject||'')} • ${t.count} Q</span></span><button class="btn sm" data-act="deltest" data-id="${t.id}">Delete</button></div>`).join('')||'<p class="mut">None</p>'}</div>
 <div class="card"><h3>Test results</h3>${a.results.slice().reverse().slice(0,50).map(r=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(r.name)}: ${esc(r.testTitle)} <b>${r.score}/${r.total}</b></span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(r.parentPhone)}?text=${encodeURIComponent(resultMsg(r.name,r.testTitle,r.score,r.total))}">Send to parent</a></div>`).join('')||'<p class="mut">None</p>'}</div>
 <div class="card"><h3>Messages from visitors</h3>${a.contacts.map(c=>`<div class="row" style="justify-content:space-between;margin:8px 0"><span><b>${esc(c.name)}</b> (${esc(c.phone)}): ${esc(c.message)}</span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(c.phone)}">Reply on WhatsApp</a></div>`).join('')||'<p class="mut">None</p>'}</div>
 <div class="card"><h3>Mentorship requests</h3>${a.mentor.map(m=>`<div class="row" style="justify-content:space-between;margin:8px 0"><span><b>${esc(m.name)}</b>: ${esc(m.msg)}</span>${m.phone?`<a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(m.phone)}">Reply on WhatsApp</a>`:''}</div>`).join('')||'<p class="mut">None</p>'}</div>`}
@@ -322,26 +325,27 @@ async function load(){
   try{S.content=await D.content()}catch{}
   try{S.ownerWa=(canMentor(S.user)&&D.mode==='server')?(await D.srv('/owner-contact')).wa:null}catch{S.ownerWa=null}
 }
-async function go(v){flush();S.playing=false;if(v!=='live')S.liveRoom=null;if(v!=='learn')S.watching=null;if(v!=='tests'){S.test=null;S.testRes=null;S.testAns={}}S.view=v;
+async function go(v,pop){if(!pop&&v!==S.view){try{history.pushState({v},'')}catch(e){}}flush();S.playing=false;if(v!=='live')S.liveRoom=null;if(v!=='learn')S.watching=null;if(v!=='tests'){S.test=null;S.testRes=null;S.testAns={}}S.view=v;
   if(S.user&&v!=='home')await load();
   if(v==='tests'&&S.user){try{S.tests=await D.tests(S.user)}catch(e){toast(e.message)}}
   if(v==='admin'&&S.adminKey)await refreshAdmin();
   render()}
-async function refreshAdmin(){try{S.adminData={students:await D.admin.students(),payments:await D.admin.payments(),mentor:await D.admin.mentorReqs(),contacts:await D.admin.contacts(),results:await D.admin.results()}}catch(e){toast(e.message);S.adminKey=null}}
+async function refreshAdmin(){try{S.adminData={students:await D.admin.students(),payments:await D.admin.payments(),mentor:await D.admin.mentorReqs(),contacts:await D.admin.contacts(),results:await D.admin.results(),tests:await D.admin.tests()}}catch(e){toast(e.message);S.adminKey=null}}
 const acts={
   go:a=>go(a.dataset.v),
   logout(){flush();S.user=null;D.token=null;LS.set('aurion_user',null);S.view='home';render()},
   toggleReg(){S.authReg=!S.authReg;render()},
-  async startTest(a){try{S.test=await D.testQs(S.user,a.dataset.id);S.testAns={};S.testRes=null;render();window.scrollTo(0,0)}catch(e){toast(e.message)}},
+  async startTest(a){try{S.test=await D.testQs(S.user,a.dataset.id);S.testAns={};S.testRes=null;subPush();render();window.scrollTo(0,0)}catch(e){toast(e.message)}},
   pick(a){S.testAns[+a.dataset.i]=+a.dataset.j;render()},
   async submitTest(){try{const t=S.test;S.testRes=await D.submitTest(S.user,t.id,t.questions.map((_,i)=>S.testAns[i]??-1));render();window.scrollTo(0,0)}catch(e){toast(e.message)}},
   async closeTest(){S.test=null;S.testRes=null;S.testAns={};await go('tests')},
-  play(a){S.watching=S.content.recorded.find(c=>c.id===a.dataset.id);S.playing=false;render();window.scrollTo(0,0)},
-  joinLive(a){S.liveRoom=a.dataset.room;render()},
+  play(a){S.watching=S.content.recorded.find(c=>c.id===a.dataset.id);S.playing=false;subPush();render();window.scrollTo(0,0)},
+  joinLive(a){S.liveRoom=a.dataset.room;subPush();render()},
   leaveLive(){S.liveRoom=null;S.playing=false;flush();render()},
   ans(a){const i=+a.dataset.i;if(S.answers[i]===undefined){S.answers[i]=+a.dataset.j;render()}},
   selPlan(a){S.selPlan=a.dataset.id;render();setTimeout(()=>$('#qr')?.scrollIntoView({behavior:'smooth'}),50)},
   async approve(a){try{await D.admin.approve(a.dataset.id);toast('Approved');await refreshAdmin();render()}catch(e){toast(e.message)}},
+  async deltest(a){if(!confirm('Delete this test and all its results? This cannot be undone.'))return;try{await D.admin.delTest(a.dataset.id);toast('Test deleted');await refreshAdmin();render()}catch(e){toast(e.message)}},
   async grant(a){try{await D.admin.grant(a.dataset.id);toast('7 days added');await refreshAdmin();render()}catch(e){toast(e.message)}},
   async alerts(a){try{const list=await D.admin.alerts(a.dataset.kind);
     $('#alertout').innerHTML=list.length?list.map(x=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(x.name)} <span class="mut">(${esc(x.parentPhone)})</span></span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(x.parentPhone)}?text=${encodeURIComponent(x.msg)}">Send on WhatsApp</a></div>`).join(''):'<p class="mut">Nobody to message 🎉</p>'}catch(e){toast(e.message)}}
@@ -365,7 +369,12 @@ document.addEventListener('submit',async e=>{
   }catch(err){toast(err.message)}
 });
 window.addEventListener('beforeunload',flush);
-(async()=>{await D.init();if(S.user){S.view='dash';await load()}render()})();
+function subPush(){try{history.pushState({v:S.view,sub:1},'')}catch(e){}}
+window.addEventListener('popstate',e=>{
+  const st=e.state||{v:S.user?'dash':'home'};
+  flush();S.playing=false;S.liveRoom=null;S.watching=null;S.test=null;S.testRes=null;S.testAns={};
+  if(st.v===S.view){render()}else{go(st.v,true)}});
+(async()=>{await D.init();try{history.replaceState({v:S.user?'dash':'home'},'')}catch(e){}if(S.user){S.view='dash';await load()}render()})();
 </script>
 </body>
 </html>
