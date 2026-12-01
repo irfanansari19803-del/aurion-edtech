@@ -29,6 +29,9 @@ nav button{flex:1;background:none;border:0;color:var(--mut);padding:10px 2px;fon
 .q{background:var(--card2);padding:12px;border-radius:12px;margin:10px 0}.opt{display:block;width:100%;text-align:left;background:#10173a;border:1px solid #2c386b;color:var(--txt);padding:9px;border-radius:10px;margin:5px 0;cursor:pointer}
 .opt.right{border-color:var(--ok);background:#12382c}.opt.wrong{border-color:var(--bad);background:#3a1620}
 .opt.sel{border-color:var(--gold);background:#2a2410}
+.vwrap{position:relative}
+.wm{position:absolute;pointer-events:none;z-index:3;color:rgba(255,255,255,.45);font:600 13px system-ui,sans-serif;text-shadow:0 0 3px #000;animation:wm 20s linear infinite}
+@keyframes wm{0%{top:8%;left:6%}25%{top:12%;left:58%}50%{top:72%;left:52%}75%{top:66%;left:8%}100%{top:8%;left:6%}}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.tag{font-size:11px;background:#2c386b;padding:2px 8px;border-radius:99px}
 iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#000}
 .timer{position:sticky;top:58px;z-index:4;background:var(--card2);border-radius:12px;padding:8px 12px;margin:8px 0;border:1px solid #2c386b}
@@ -49,7 +52,6 @@ const CFG={
   goalMin:60,                    // daily watch-time goal (minutes)
   adminKey:'admin123',           // demo-mode owner key (server mode uses ADMIN_KEY from .env)
   plans:[
-    {id:'trial',name:'2-Day Trial',price:19,days:2,desc:'Recorded + Live classes + MCQ tests for 2 days (one time only)'},
     {id:'basic',name:'Starter',price:499,days:30,desc:'Recorded classes + MCQ tests'},
     {id:'pro',name:'Pro',price:999,days:30,desc:'Recorded + Live classes + MCQ tests + parent reports'},
     {id:'elite',name:'Elite',price:1999,days:30,desc:'Everything + 1:1 mentorship with the owner'}
@@ -79,7 +81,7 @@ const D={mode:'demo',token:null,
   async register(u){
     if(this.mode==='server'){const j=await this.srv('/register','POST',u);this.token=j.token;return j.user}
     const d=this.db();if(d.students.find(s=>s.phone===u.phone))throw new Error('Phone already registered');
-    const s={id:uid(),...u,plan:null,paidUntil:0,trialUsed:false,watch:{}};d.students.push(s);this.save(d);return s},
+    const g=d.students.filter(x=>x.parentPhone===u.parentPhone&&x.trialUsed).length<2;const s={id:uid(),...u,plan:g?'freetrial':null,paidUntil:g?Date.now()+7*864e5:0,trialUsed:g,watch:{}};d.students.push(s);this.save(d);return s},
   async login(phone,pin){
     if(this.mode==='server'){const j=await this.srv('/login','POST',{phone,pin});this.token=j.token;return j.user}
     const s=this.db().students.find(s=>s.phone===phone&&s.pin===pin);if(!s)throw new Error('Wrong phone or PIN');return s},
@@ -169,7 +171,7 @@ const timerBar=()=>`<div class="timer"><div class="row" style="justify-content:s
 
 /* ================= access ================= */
 const active=u=>u&&u.paidUntil>Date.now();
-const canLive=u=>active(u)&&['trial','pro','elite'].includes(u.plan);
+const canLive=u=>active(u)&&['freetrial','trial','pro','elite'].includes(u.plan);
 const canMentor=u=>active(u)&&u.plan==='elite';
 function stats(days,goal){
   const g=goal*60,now=new Date(),ym=now.toISOString().slice(0,7);let tot=0,met=0,dcount=0;
@@ -194,10 +196,10 @@ function viewHome(){return`
 <div class="hero"><span class="pill">Smart learning • Daily discipline • Real mentorship</span>
 <h1 style="margin:12px 0">Learn every day.<br><span style="color:var(--gold)">Parents stay informed.</span></h1>
 <p class="mut">Recorded + live classes, AI-generated practice questions, a daily watch-time goal, and automatic updates to parents.</p>
-<div class="row" style="margin-top:16px"><button class="btn" data-act="go" data-v="auth">Start 2-day trial for ₹19</button><button class="btn alt" data-act="go" data-v="contact">Message the owner</button></div></div>
+<div class="row" style="margin-top:16px"><button class="btn" data-act="go" data-v="auth">Start 7-day free trial</button><button class="btn alt" data-act="go" data-v="contact">Message the owner</button></div></div>
 <div class="grid">
 ${[['🧪','MCQ Tests','Subject tests with instant score and result sent to parents.'],['⏱️','Daily Watch-Time Goal','Tracks study time. Missed the goal? Parents are informed on WhatsApp.'],['📊','Monthly Reports','Daily progress and a monthly report for parents.'],['🔴','Live + Recorded Classes','Join live or learn anytime from recordings.'],['🎓','Personal Mentorship','1:1 guidance directly from the owner.'],['💳','Easy UPI Payment','Pay by UPI, activate within minutes.']].map(x=>`<div class="card"><div style="font-size:28px">${x[0]}</div><h3>${x[1]}</h3><p class="mut">${x[2]}</p></div>`).join('')}</div>
-<h2 style="margin-top:24px">Plans</h2><div class="grid">${planCards()}</div>
+<h2 style="margin-top:24px">Plans</h2><p class="mut">New students get the first 7 days free.</p><div class="grid">${planCards()}</div>
 <p class="mut" style="margin-top:20px;text-align:center">${D.mode==='demo'?'Demo mode (data stays in this browser). ':''}<a href="#" data-act="go" data-v="admin">Owner login</a></p>`}
 function planCards(){return CFG.plans.map(p=>`<div class="card"><h3>${p.name}</h3><div class="price">₹${p.price}<span class="mut">${p.days<30?'/ '+p.days+' days':'/month'}</span></div><p class="mut">${p.desc}</p></div>`).join('')}
 function viewContact(){return`
@@ -216,23 +218,23 @@ ${reg?`<label>Student name</label><input name="name" required><label>Class / Cou
 <button class="btn" style="width:100%">${reg?'Create account':'Login'}</button></form>
 <p class="mut" style="margin-top:12px;text-align:center"><a href="#" data-act="toggleReg">${reg?'Have an account? Login':'New here? Create account'}</a></p></div>`}
 function viewDash(){const u=S.user,g=S.prog?.goalMin||CFG.goalMin,st=stats(S.prog?.days||{},g);
-  return`<h2>Hi ${esc(u.name)} 👋</h2><p class="mut">${esc(u.cls)} • ${active(u)?`Plan: <b>${u.plan}</b> till ${new Date(u.paidUntil).toLocaleDateString()}`:'No active plan'}</p>
+  return`<h2>Hi ${esc(u.name)} 👋</h2><p class="mut">${esc(u.cls)} • ${active(u)?`Plan: <b>${u.plan==='freetrial'?'Free trial':u.plan}</b> till ${new Date(u.paidUntil).toLocaleDateString()}`:'No active plan'}</p>
 ${timerBar()}
 <div class="grid"><div class="card"><div class="mut">Current streak</div><div class="price">🔥 ${st.streak} days</div></div>
 <div class="card"><div class="mut">This month</div><div class="price">${mins(st.tot)} min</div><div class="mut">${st.met} days goal met</div></div></div>
-${!active(u)?`<div class="card"><h3>Unlock classes</h3><p class="mut">${u.trialUsed?'Choose a plan to continue learning.':'Try everything for 2 days at just ₹19, or choose a plan.'}</p><div class="row">${u.trialUsed?'':'<button class="btn" data-act="buyTrial">2-day trial ₹19</button>'}<button class="btn alt" data-act="go" data-v="pay">View plans</button></div></div>`:''}
+${!active(u)?`<div class="card"><h3>${u.trialUsed?'Your free trial has ended':'Unlock classes'}</h3><p class="mut">Choose a plan to continue learning.</p><div class="row"><button class="btn alt" data-act="go" data-v="pay">View plans</button></div></div>`:''}
 ${canMentor(u)&&S.ownerWa?`<div class="card"><h3>Elite: chat with the owner</h3><p class="mut">Chat with the owner directly on WhatsApp.</p><a class="btn" style="text-decoration:none;display:inline-block" target="_blank" href="https://wa.me/${S.ownerWa}?text=${encodeURIComponent('Hi, I am '+u.name+' from Aurion EdTech.')}">Chat on WhatsApp</a></div>`:''}
 <div class="card"><h3>Your daily goal</h3><p class="mut">Watch ${g} minutes of classes every day. If the goal isn't met by evening, your parent is informed on WhatsApp.</p></div>`}
 function locked(msg){return`<div class="card"><h3>🔒 ${msg}</h3><button class="btn" data-act="go" data-v="pay">Unlock</button></div>`}
 function viewLearn(){const u=S.user;if(!active(u))return locked('Recorded classes need an active plan');
   const list=S.content.recorded,cur=S.watching;
   return`<h2>Recorded classes</h2>${timerBar()}
-${cur?`<div class="card"><div id="yt"></div><h3 style="margin-top:8px">${esc(cur.title)}</h3></div>`:''}
+${cur?`<div class="card"><div class="vwrap"><div id="yt"></div>${wmark()}</div><h3 style="margin-top:8px">${esc(cur.title)}</h3></div>`:''}
 ${list.length?list.map(c=>`<div class="card row" style="justify-content:space-between"><div><h3>${esc(c.title)}</h3><span class="tag">${esc(c.subject||'')}</span></div><button class="btn sm" data-act="play" data-id="${c.id}">Play</button></div>`).join(''):`<div class="card mut">No lectures yet. Owner can add YouTube lectures from the Owner panel.</div>`}`}
 function viewLive(){const u=S.user;if(!canLive(u))return locked('Live classes are in Pro & Elite plans');
   const list=S.content.live;
   return`<h2>Live classes</h2>${timerBar()}
-${S.liveRoom?`<div class="card">${liveYt(S.liveRoom)?`<iframe allow="autoplay;fullscreen;encrypted-media" src="https://www.youtube.com/embed/${liveYt(S.liveRoom)}?autoplay=1&rel=0"></iframe>`:`<iframe allow="camera;microphone;fullscreen;display-capture" src="https://meet.jit.si/${encodeURIComponent(S.liveRoom)}#userInfo.displayName=%22${encodeURIComponent(u.name)}%22"></iframe>`}<button class="btn alt sm" style="margin-top:8px" data-act="leaveLive">Leave class</button></div>`:''}
+${S.liveRoom?`<div class="card">${liveYt(S.liveRoom)?`<div class="vwrap"><iframe allow="autoplay;encrypted-media" src="https://www.youtube.com/embed/${liveYt(S.liveRoom)}?autoplay=1&rel=0&fs=0&modestbranding=1"></iframe>${wmark()}</div>`:`<iframe allow="camera;microphone;fullscreen;display-capture" src="https://meet.jit.si/${encodeURIComponent(S.liveRoom)}#userInfo.displayName=%22${encodeURIComponent(u.name)}%22"></iframe>`}<button class="btn alt sm" style="margin-top:8px" data-act="leaveLive">Leave class</button></div>`:''}
 ${list.length?list.map(c=>`<div class="card row" style="justify-content:space-between"><div><h3>${esc(c.title)}</h3><span class="mut">${esc(c.time||'')}</span></div><button class="btn sm" data-act="joinLive" data-room="${esc(c.room)}">Join</button></div>`).join(''):`<div class="card mut">No live classes scheduled yet.</div>`}`}
 function viewAI(){const u=S.user;if(!active(u))return locked('AI practice needs an active plan');
   return`<h2>AI practice questions</h2><div class="card"><form data-form="genq">
@@ -241,6 +243,7 @@ function viewAI(){const u=S.user;if(!active(u))return locked('AI practice needs 
 <button class="btn" style="width:100%">Generate with AI</button></form></div>
 ${S.qs?S.qs.map((q,i)=>`<div class="q"><b>${i+1}. ${esc(q.q)}</b>${q.options.map((o,j)=>{const a=S.answers[i];const cls=a===undefined?'':(j===q.answer?'right':(j===a?'wrong':''));return`<button class="opt ${cls}" data-act="ans" data-i="${i}" data-j="${j}">${esc(o)}</button>`}).join('')}${S.answers[i]!==undefined?`<div class="mut">💡 ${esc(q.explanation||'')}</div>`:''}</div>`).join(''):''}
 ${S.qs&&Object.keys(S.answers).length===S.qs.length?`<div class="card"><b>Score: ${S.qs.filter((q,i)=>S.answers[i]===q.answer).length} / ${S.qs.length}</b></div>`:''}`}
+const wmark=()=>S.user?`<div class="wm">${esc(S.user.name)} • ${esc(String(S.user.phone||'').slice(-4))}</div>`:'';
 const resultMsg=(n,t,s,tot)=>`Aurion EdTech test result: ${n} scored ${s}/${tot} in "${t}".`;
 function parseMcq(txt){
   const qs=[];let cur=null;
@@ -306,8 +309,8 @@ function after(){
   if(S.view==='live'&&S.liveRoom)S.playing=true;
 }
 function mountYT(){const id=ytId(S.watching.url);if(!id)return;
-  if(window.YT&&YT.Player){ytp=new YT.Player('yt',{videoId:id,width:'100%',events:{onStateChange:e=>{S.playing=e.data===1;if(!S.playing)flush();const m=$('.timer .mut');if(m)m.textContent=S.playing?'● counting':'paused'}}})}
-  else{$('#yt').innerHTML=`<iframe src="https://www.youtube.com/embed/${id}"></iframe>`;S.playing=true}}
+  if(window.YT&&YT.Player){ytp=new YT.Player('yt',{videoId:id,width:'100%',playerVars:{fs:0,rel:0,modestbranding:1,disablekb:1},events:{onStateChange:e=>{S.playing=e.data===1;if(!S.playing)flush();const m=$('.timer .mut');if(m)m.textContent=S.playing?'● counting':'paused'}}})}
+  else{$('#yt').innerHTML=`<iframe src="https://www.youtube.com/embed/${id}?rel=0&fs=0&modestbranding=1"></iframe>`;S.playing=true}}
 async function load(){
   if(!S.user)return;
   try{S.user={...S.user,...(await D.me(S.user))};LS.set('aurion_user',S.user)}catch{}
@@ -325,7 +328,6 @@ const acts={
   go:a=>go(a.dataset.v),
   logout(){flush();S.user=null;D.token=null;LS.set('aurion_user',null);S.view='home';render()},
   toggleReg(){S.authReg=!S.authReg;render()},
-  buyTrial(){S.selPlan='trial';go('pay')},
   async startTest(a){try{S.test=await D.testQs(S.user,a.dataset.id);S.testAns={};S.testRes=null;render();window.scrollTo(0,0)}catch(e){toast(e.message)}},
   pick(a){S.testAns[+a.dataset.i]=+a.dataset.j;render()},
   async submitTest(){try{const t=S.test;S.testRes=await D.submitTest(S.user,t.id,t.questions.map((_,i)=>S.testAns[i]??-1));render();window.scrollTo(0,0)}catch(e){toast(e.message)}},
