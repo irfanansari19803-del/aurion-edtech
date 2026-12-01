@@ -250,12 +250,13 @@ const wmark=()=>S.user?`<div class="wm">${esc(S.user.name)} • ${esc(String(S.u
 const resultMsg=(n,t,s,tot)=>`Aurion EdTech test result: ${n} scored ${s}/${tot} in "${t}".`;
 function parseMcq(txt){
   const qs=[];let cur=null;
-  const push=()=>{if(!cur)return;if(!cur.q||cur.options.length!==4||cur.answer<0)throw new Error('Check this question: '+(cur.q||'(empty)').slice(0,40));qs.push(cur);cur=null};
+  const push=()=>{if(!cur)return;if(!cur.q||cur.options.length!==4||cur.answer<0)throw new Error('Check this question: "'+(cur.q||'(empty)').slice(0,40)+'" has '+cur.options.length+' options and '+(cur.answer<0?'no answer line':'an answer')+'. Each needs 4 options (A to D) and a line like Ans: B');qs.push(cur);cur=null};
   txt.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).forEach(l=>{
     let m;
     if(m=l.match(/^(?:Q(?:uestion)?\s*\d*\s*[:.)\-]|\d+\s*[.)])\s*(.+)/i)){push();cur={q:m[1],options:[],answer:-1}}
-    else if(cur&&(m=l.match(/^Ans(?:wer)?\s*[:\-]?\s*\(?([A-D])\)?/i))){cur.answer='ABCD'.indexOf(m[1].toUpperCase())}
-    else if(cur&&(m=l.match(/^\(?([A-D])[).:]\s*(.+)/i))){cur.options.push(m[2])}
+    else if(cur&&(m=l.match(/^(?:Correct(?:\s*(?:Answer|Option|Ans))?|Right\s*Answer|Answer|Ans|Key)\s*[:\-=]?\s*(?:Option\s*)?[\(\[]?([A-D])\b/i))){cur.answer='ABCD'.indexOf(m[1].toUpperCase())}
+    else if(cur&&(m=l.match(/^[\(\[]?([A-D])[\)\]\.:]\s*(.+)/i))){cur.options.push(m[2])}
+    else if(cur&&!cur.options.length&&cur.answer<0){cur.q+=' '+l}
   });
   push();
   if(!qs.length)throw new Error('No questions found. Use the format shown below the box.');
