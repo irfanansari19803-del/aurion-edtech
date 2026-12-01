@@ -239,6 +239,14 @@ app.post('/api/admin/tests', admin, (req, res) => {
     questions: questions.map(q => ({ q: String(q.q).slice(0, 500), options: q.options.map(o => String(o).slice(0, 200)), answer: q.answer })) });
   save(); res.json({ ok: true });
 });
+app.post('/api/admin/students/:id/grant', admin, (req, res) => {
+  const s = db.students[req.params.id];
+  if (!s) return res.status(404).json({ error: 'Student not found' });
+  if (!active(s)) s.plan = 'freetrial';
+  s.paidUntil = Math.max(Date.now(), s.paidUntil) + 7 * 864e5;
+  s.trialUsed = true;
+  save(); res.json({ ok: true });
+});
 app.get('/api/admin/results', admin, (_, res) => res.json({ results: db.results }));
 app.get('/api/tests', auth, (req, res) => {
   if (!active(req.s)) return res.status(402).json({ error: 'Plan required' });
