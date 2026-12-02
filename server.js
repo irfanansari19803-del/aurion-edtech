@@ -71,6 +71,14 @@ async function sendSMS(to, body) {
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '200kb' }));
+// App icons are embedded in icons-data.js (so no image files need uploading)
+try {
+  const ICONS = require('./icons-data.js');
+  Object.keys(ICONS).forEach(n => {
+    const buf = Buffer.from(ICONS[n], 'base64');
+    app.get('/' + n, (_, res) => { res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' }); res.send(buf); });
+  });
+} catch (e) { console.log('icons-data.js not found, using files in public/'); }
 app.use(express.static(path.join(__dirname, 'public')));
 
 const auth = (req, res, next) => {
