@@ -3,7 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Aurion EdTech</title>
+<title>Aurion EdTech | Live & Recorded Classes with Daily Progress for Parents</title>
+<meta name="description" content="Aurion EdTech: recorded and live classes, MCQ tests with instant scores, daily watch-time goals, parent updates and personal mentorship.">
+<meta name="theme-color" content="#0b1020">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Aurion"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta property="og:title" content="Aurion EdTech"><meta property="og:description" content="Live and recorded classes, tests, daily goals and parent updates. 7-day free trial.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ffd98a'/%3E%3Cstop offset='1' stop-color='%23f5b942'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%230b1020'/%3E%3Cpath d='M19 47L32 15l13 32' fill='none' stroke='url(%23g)' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='32' cy='38' r='4' fill='%23fff'/%3E%3C/svg%3E">
 <style>
 :root{--bg:#0b1020;--card:#141b34;--card2:#1b2447;--gold:#f5b942;--gold2:#ffd98a;--txt:#eef1fb;--mut:#9aa6c8;--ok:#3ddc97;--bad:#ff6b6b;--r:16px}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -11,7 +20,18 @@ body{background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,-apple-system
 a{color:var(--gold)}
 .wrap{max-width:980px;margin:0 auto;padding:16px}
 header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid #222c52;position:sticky;top:0;background:rgba(11,16,32,.95);backdrop-filter:blur(8px);z-index:5}
-.logo{font-weight:800;font-size:20px;letter-spacing:.5px}.logo b{color:var(--gold)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:21px;letter-spacing:.3px;line-height:1}
+.logo .lt{display:flex;flex-direction:column;gap:3px}
+.logo .lt span{background:linear-gradient(90deg,#fff 0%,#ffd98a 40%,#fff 60%,#ffd98a 100%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shim 5s linear infinite}
+.logo small{font-size:9px;letter-spacing:4px;color:var(--gold);font-weight:700}
+.lg{display:block;overflow:visible;filter:drop-shadow(0 0 8px rgba(245,185,66,.35))}
+.lg .orb{transform-box:view-box;transform-origin:32px 32px;animation:spin 14s linear infinite}
+.lg .core{transform-box:fill-box;transform-origin:center;animation:pls 2.4s ease-in-out infinite}
+.lg .spk{transform-box:fill-box;transform-origin:center;animation:tw 3s ease-in-out infinite}
+.herologo{display:flex;justify-content:center;margin-bottom:6px}
+@keyframes spin{to{transform:rotate(360deg)}}@keyframes pls{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:.8}}
+@keyframes tw{0%,100%{transform:scale(.6);opacity:.5}50%{transform:scale(1.2);opacity:1}}@keyframes shim{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.lg *,.logo .lt span{animation:none!important}}
 .btn{background:var(--gold);color:#1a1300;border:0;padding:10px 16px;border-radius:12px;font-weight:700;cursor:pointer;font-size:14px}
 .btn.alt{background:var(--card2);color:var(--txt)}.btn.sm{padding:6px 10px;font-size:12px}
 .card{background:var(--card);border-radius:var(--r);padding:16px;margin:12px 0;border:1px solid #222c52}
@@ -187,7 +207,7 @@ function stats(days,goal){
 /* ================= views ================= */
 function render(){
   const u=S.user;
-  $('#app').innerHTML=`<header><div class="logo">Aurion <b>EdTech</b></div><div>${u?`<button class="btn alt sm" data-act="logout">Logout</button>`:`<button class="btn sm" data-act="go" data-v="auth">Login / Join</button>`}</div></header><div class="wrap">${view()}<p class="mut" style="text-align:center;margin:28px 0 8px">© ${new Date().getFullYear()} Aurion EdTech<br>Developed by concept of <b style="color:var(--gold)">Irfan Ansari</b></p></div>${u?navBar():''}`;
+  $('#app').innerHTML=`<header>${logoFull(36,'t')}<div>${u?`<button class="btn alt sm" data-act="logout">Logout</button>`:`<button class="btn sm" data-act="go" data-v="auth">Login / Join</button>`}</div></header><div class="wrap">${view()}<p class="mut" style="text-align:center;margin:28px 0 8px">© ${new Date().getFullYear()} Aurion EdTech<br>Developed by concept of <b style="color:var(--gold)">Irfan Ansari</b></p></div>${u?navBar():''}`;
   after();
 }
 function navBar(){const t=[['dash','🏠','Home'],['learn','▶️','Recorded'],['live','🔴','Live'],['tests','🧪','Tests'],['mentor','🎓','Mentor'],['pay','💳','Pay'],['parent','👪','Parent']];
@@ -197,11 +217,13 @@ function view(){
   if(!u&&!['home','auth','admin','contact'].includes(v))return viewAuth();
   return({home:viewHome,tests:viewTests,contact:viewContact,auth:viewAuth,dash:viewDash,learn:viewLearn,live:viewLive,mentor:viewMentor,pay:viewPay,parent:viewParent,admin:viewAdmin}[v]||viewHome)();
 }
+function logoMark(s,id){id=id||'a';return`<svg class="lg" width="${s}" height="${s}" viewBox="0 0 64 64" role="img" aria-label="Aurion logo"><defs><linearGradient id="gg${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe9b3"/><stop offset="1" stop-color="#f5b942"/></linearGradient><linearGradient id="bg${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b2447"/><stop offset="1" stop-color="#0b1020"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="17" fill="url(#bg${id})" stroke="url(#gg${id})" stroke-width="2"/><g class="orb"><ellipse cx="32" cy="32" rx="27" ry="10.5" transform="rotate(-28 32 32)" fill="none" stroke="url(#gg${id})" stroke-width="1.4" stroke-dasharray="3 5" stroke-linecap="round" opacity=".75"/><circle cx="56" cy="22" r="2.6" fill="#ffd98a"/></g><path d="M19 47 32 15l13 32" fill="none" stroke="url(#gg${id})" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle class="core" cx="32" cy="38" r="4" fill="#fff"/><path class="spk" d="M48 12l1.6 3.4L53 17l-3.4 1.6L48 22l-1.6-3.4L43 17l3.4-1.6z" fill="#ffd98a"/></svg>`}
+const logoFull=(s,id)=>`<div class="logo">${logoMark(s,id)}<span class="lt"><span>Aurion</span><small>EDTECH</small></span></div>`;
 function viewHome(){return`
-<div class="hero"><span class="pill">Smart learning • Daily discipline • Real mentorship</span>
+<div class="hero"><div class="herologo">${logoMark(84,'h')}</div><span class="pill">Smart learning • Daily discipline • Real mentorship</span>
 <h1 style="margin:12px 0">Learn every day.<br><span style="color:var(--gold)">Parents stay informed.</span></h1>
-<p class="mut">Recorded + live classes, AI-generated practice questions, a daily watch-time goal, and automatic updates to parents.</p>
-<div class="row" style="margin-top:16px"><button class="btn" data-act="go" data-v="auth">Start 7-day free trial</button><button class="btn alt" data-act="go" data-v="contact">Message the owner</button></div></div>
+<p class="mut">Recorded + live classes, MCQ tests with instant scores, a daily watch-time goal, and regular updates to parents.</p>
+<div class="row" style="margin-top:16px"><button class="btn" data-act="go" data-v="auth">Start 7-day free trial</button><button class="btn alt" data-act="go" data-v="contact">Message the owner</button></div>${installBox()}</div>
 <div class="grid">
 ${[['🧪','MCQ Tests','Subject tests with instant score and result sent to parents.'],['⏱️','Daily Watch-Time Goal','Tracks study time. Missed the goal? Parents are informed on WhatsApp.'],['📊','Monthly Reports','Daily progress and a monthly report for parents.'],['🔴','Live + Recorded Classes','Join live or learn anytime from recordings.'],['🎓','Personal Mentorship','1:1 guidance directly from the owner.'],['💳','Easy UPI Payment','Pay by UPI, activate within minutes.']].map(x=>`<div class="card"><div style="font-size:28px">${x[0]}</div><h3>${x[1]}</h3><p class="mut">${x[2]}</p></div>`).join('')}</div>
 <h2 style="margin-top:24px">Plans</h2><p class="mut">New students get the first 7 days free.</p><div class="grid">${planCards()}</div>
@@ -332,6 +354,7 @@ async function go(v,pop){if(!pop&&v!==S.view){try{history.pushState({v},'')}catc
   render()}
 async function refreshAdmin(){try{S.adminData={students:await D.admin.students(),payments:await D.admin.payments(),mentor:await D.admin.mentorReqs(),contacts:await D.admin.contacts(),results:await D.admin.results(),tests:await D.admin.tests()}}catch(e){toast(e.message);S.adminKey=null}}
 const acts={
+  async install(){if(!deferredInstall)return;deferredInstall.prompt();try{await deferredInstall.userChoice}catch(e){}deferredInstall=null;render()},
   go:a=>go(a.dataset.v),
   logout(){flush();S.user=null;D.token=null;LS.set('aurion_user',null);S.view='home';render()},
   toggleReg(){S.authReg=!S.authReg;render()},
@@ -369,6 +392,16 @@ document.addEventListener('submit',async e=>{
   }catch(err){toast(err.message)}
 });
 window.addEventListener('beforeunload',flush);
+const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let deferredInstall=null;
+function installBox(){if(isStandalone())return'';
+  if(deferredInstall)return`<div class="row" style="margin-top:12px"><button class="btn alt" data-act="install">📲 Install Aurion app</button></div>`;
+  if(isIOS())return`<p class="mut" style="margin:12px 0 0;font-size:13px">📲 Install as an app: tap <b>Share</b> then <b>Add to Home Screen</b>.</p>`;
+  return''}
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;if(S.view==='home')render()});
+window.addEventListener('appinstalled',()=>{deferredInstall=null;if(S.view==='home')render()});
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))}
 function subPush(){try{history.pushState({v:S.view,sub:1},'')}catch(e){}}
 window.addEventListener('popstate',e=>{
   const st=e.state||{v:S.user?'dash':'home'};
