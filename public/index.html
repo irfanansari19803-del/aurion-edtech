@@ -55,6 +55,20 @@ nav button{flex:1;background:none;border:0;color:var(--mut);padding:10px 2px;fon
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.tag{font-size:11px;background:#2c386b;padding:2px 8px;border-radius:99px}
 iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#000}
 .timer{position:sticky;top:58px;z-index:4;background:var(--card2);border-radius:12px;padding:8px 12px;margin:8px 0;border:1px solid #2c386b}
+.dtabs{display:flex;gap:6px;margin:12px 0;background:var(--card);padding:4px;border-radius:14px;border:1px solid #222c52}
+.dtabs button{flex:1;background:none;border:0;color:var(--mut);padding:9px 2px;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer}.dtabs button.on{background:var(--gold);color:#1a1300}
+.msw{display:flex;align-items:center;justify-content:space-between;margin:6px 0}.msw b{font-size:16px}.msw button{background:var(--card2);color:var(--txt);border:0;width:38px;height:38px;border-radius:12px;font-size:18px;cursor:pointer}.msw button:disabled{opacity:.3}
+.rings{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ringbox{background:var(--card);border:1px solid #222c52;border-radius:var(--r);padding:12px 6px;text-align:center}
+.ringbox .rl{font-size:12px;color:var(--mut);margin-top:2px}.ringbox svg{display:block;margin:0 auto}.rg{animation:ringIn 1s ease-out both}
+@keyframes ringIn{from{stroke-dasharray:0 var(--c)}to{stroke-dasharray:var(--d) var(--c)}}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}.cal .h{font-size:11px;color:var(--mut);text-align:center}
+.cal .c{aspect-ratio:1;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;background:var(--card2);color:var(--mut)}
+.cal .c.g{background:var(--ok);color:#06241a}.cal .c.p{background:var(--gold);color:#1a1300}.cal .c.a{background:#3a1620;color:#ff9b9b}.cal .c.n{background:transparent;color:#3a4470}.cal .c.t{outline:2px solid #fff}
+.lg2{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--mut)}.lg2 i{display:inline-block;width:11px;height:11px;border-radius:4px;margin-right:5px;vertical-align:-1px}
+.hb{margin:8px 0}.hb .t{display:flex;justify-content:space-between;font-size:13px;margin-bottom:3px}
+.rep{background:linear-gradient(160deg,#141b34,#10173a);border:1px solid #2c386b;border-radius:var(--r);padding:18px;margin:12px 0}
+.rep table{width:100%;border-collapse:collapse}.rep td{padding:7px 0;border-bottom:1px solid #222c52;font-size:14px}.rep td:last-child{text-align:right;font-weight:700}
+@media print{header,nav,.timer,.noprint,.dtabs,.msw button,.toast{display:none!important}body{background:#fff!important;color:#000!important;padding:0}.rep,.card{background:#fff!important;color:#000!important;border:1px solid #bbb!important}.rep td{border-color:#ddd}.mut{color:#444!important}}
 .toast{position:fixed;top:70px;left:50%;transform:translateX(-50%);background:var(--gold);color:#1a1300;padding:10px 16px;border-radius:12px;font-weight:700;z-index:20;max-width:90%}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;border-bottom:1px solid #222c52;text-align:left}
 </style>
@@ -67,6 +81,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
 /* ================= CONFIG (edit these) ================= */
 const CFG={
   brand:'Aurion EdTech',
+  attMin:20, // a day counts as 'present' when the student watched at least this many minutes
   upi:'irfanansari19803@okhdfcbank',
   payee:'Aurion EdTech',
   goalMin:60,                    // daily watch-time goal (minutes)
@@ -101,7 +116,7 @@ const D={mode:'demo',token:null,
   async register(u){
     if(this.mode==='server'){const j=await this.srv('/register','POST',u);this.token=j.token;return j.user}
     const d=this.db();if(d.students.find(s=>s.phone===u.phone))throw new Error('Phone already registered');
-    const g=d.students.filter(x=>x.parentPhone===u.parentPhone&&x.trialUsed).length<2;const s={id:uid(),...u,plan:g?'freetrial':null,paidUntil:g?Date.now()+7*864e5:0,trialUsed:g,watch:{}};d.students.push(s);this.save(d);return s},
+    const g=d.students.filter(x=>x.parentPhone===u.parentPhone&&x.trialUsed).length<2;const s={id:uid(),...u,plan:g?'freetrial':null,paidUntil:g?Date.now()+7*864e5:0,trialUsed:g,watch:{},joined:Date.now()};d.students.push(s);this.save(d);return s},
   async login(phone,pin){
     if(this.mode==='server'){const j=await this.srv('/login','POST',{phone,pin});this.token=j.token;return j.user}
     const s=this.db().students.find(s=>s.phone===phone&&s.pin===pin);if(!s)throw new Error('Wrong phone or PIN');return s},
@@ -129,7 +144,9 @@ const D={mode:'demo',token:null,
   async tests(u){
     if(this.mode==='server')return(await this.srv('/tests')).tests;
     const d=this.db();d.results=d.results||[];
-    return(d.tests||[]).map(t=>({id:t.id,title:t.title,subject:t.subject,count:t.questions.length,done:d.results.find(r=>r.testId===t.id&&r.studentId===u.id)||null}))},
+    return(d.tests||[]).map(t=>{const m=d.results.find(r=>r.testId===t.id&&r.studentId===u.id)||null;let done=null;
+      if(m){done={score:m.score,total:m.total,correct:m.correct,wrong:m.wrong,skipped:m.skipped,at:m.at};if(t.grand){const all=d.results.filter(r=>r.testId===t.id);done.rank=1+all.filter(r=>r.score>m.score).length;done.of=all.length}}
+      return{id:t.id,title:t.title,subject:t.subject,count:t.questions.length,grand:!!t.grand,at:t.at,done}})},
   async testQs(u,id){
     if(this.mode==='server')return(await this.srv('/tests/'+id)).test;
     const t=(this.db().tests||[]).find(x=>x.id===id);return{id:t.id,title:t.title,questions:t.questions.map(q=>({q:q.q,options:q.options}))}},
@@ -137,9 +154,9 @@ const D={mode:'demo',token:null,
     if(this.mode==='server')return this.srv('/tests/'+id+'/submit','POST',{answers});
     const d=this.db();d.results=d.results||[];const t=d.tests.find(x=>x.id===id);
     if(d.results.some(r=>r.testId===id&&r.studentId===u.id))throw new Error('You already submitted this test');
-    const score=t.questions.filter((q,i)=>answers[i]===q.answer).length;
-    d.results.push({id:uid(),testId:id,testTitle:t.title,studentId:u.id,name:u.name,parentPhone:u.parentPhone,score,total:t.questions.length,at:Date.now()});this.save(d);
-    return{score,total:t.questions.length,answers:t.questions.map(q=>q.answer)}},
+    const total=t.questions.length,score=t.questions.filter((q,i)=>answers[i]===q.answer).length,skipped=t.questions.filter((q,i)=>!(Number.isInteger(answers[i])&&answers[i]>=0&&answers[i]<4)).length,wrong=total-score-skipped;
+    d.results.push({id:uid(),testId:id,testTitle:t.title,studentId:u.id,name:u.name,parentPhone:u.parentPhone,score,total,correct:score,wrong,skipped,at:Date.now()});this.save(d);
+    return{score,total,correct:score,wrong,skipped,answers:t.questions.map(q=>q.answer)}},
   async contact(v){
     if(this.mode==='server')return this.srv('/contact','POST',v);
     const d=this.db();d.contacts=d.contacts||[];d.contacts.push({id:uid(),...v,at:Date.now()});this.save(d)},
@@ -162,7 +179,7 @@ const D={mode:'demo',token:null,
         let tot=0,met=0,days=0;Object.entries(s.watch).forEach(([d,sec])=>{if(d.startsWith(ym)){tot+=sec;days++;if(sec>=CFG.goalMin*60)met++}});
         return days?[{name:s.name,parentPhone:s.parentPhone,msg:`${CFG.brand} monthly report (${ym}) for ${s.name}: studied ${days} days, ${(tot/3600).toFixed(1)} hrs total, daily goal met on ${met} days.`}]:[]})},
     async addTest(t){if(D.mode==='server')return D.srv('/admin/tests','POST',t,this.h());const d=D.db();d.tests=d.tests||[];d.tests.push({id:uid(),...t,at:Date.now()});D.save(d)},
-    async tests(){if(D.mode==='server')return(await D.srv('/admin/tests','GET',null,this.h())).tests;return(D.db().tests||[]).map(t=>({id:t.id,title:t.title,subject:t.subject,count:t.questions.length}))},
+    async tests(){if(D.mode==='server')return(await D.srv('/admin/tests','GET',null,this.h())).tests;return(D.db().tests||[]).map(t=>({id:t.id,title:t.title,subject:t.subject,count:t.questions.length,grand:!!t.grand}))},
     async delTest(id){if(D.mode==='server')return D.srv('/admin/tests/'+id,'DELETE',null,this.h());const d=D.db();d.tests=(d.tests||[]).filter(t=>t.id!==id);d.results=(d.results||[]).filter(r=>r.testId!==id);D.save(d)},
     async grant(id){
       if(D.mode==='server')return D.srv('/admin/students/'+id+'/grant','POST',{},this.h());
@@ -201,7 +218,7 @@ const canMentor=u=>active(u)&&u.plan==='elite';
 function stats(days,goal){
   const g=goal*60,now=new Date(),ym=now.toISOString().slice(0,7);let tot=0,met=0,dcount=0;
   Object.entries(days).forEach(([d,s])=>{if(d.startsWith(ym)){tot+=s;dcount++;if(s>=g)met++}});
-  let streak=0;for(let i=0;i<365;i++){const d=new Date(Date.now()-i*864e5).toLocaleDateString('en-CA');if((days[d]||0)>=g)streak++;else if(i>0)break;else break}
+  let streak=0;for(let i=0;i<365;i++){const d=new Date(Date.now()-i*864e5).toLocaleDateString('en-CA');if((days[d]||0)>=g)streak++;else if(i>0)break}
   return{tot,met,dcount,streak,dom:now.getDate()}}
 
 /* ================= views ================= */
@@ -244,14 +261,75 @@ ${reg?`<label>Student name</label><input name="name" required><label>Class / Cou
 <label>4-digit PIN</label><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required>
 <button class="btn" style="width:100%">${reg?'Create account':'Login'}</button></form>
 <p class="mut" style="margin-top:12px;text-align:center"><a href="#" data-act="toggleReg">${reg?'Have an account? Login':'New here? Create account'}</a></p></div>`}
+const ymOf=d=>new Date(d).toLocaleDateString('en-CA').slice(0,7);
+const monthName=ym=>new Date(+ym.slice(0,4),+ym.slice(5,7)-1,1).toLocaleDateString('en-IN',{month:'long',year:'numeric'});
+const pctOf=(a,b)=>b?Math.round(a/b*100):0;
+function ring(pct,big,sub,color){const r=34,c=2*Math.PI*r,p=Math.max(0,Math.min(100,pct));
+  return`<div class="ringbox"><svg viewBox="0 0 90 90" width="98" height="98" role="img" aria-label="${esc(sub)} ${esc(big)}"><circle cx="45" cy="45" r="${r}" fill="none" stroke="#222c52" stroke-width="9"/><circle class="rg" style="--c:${c.toFixed(1)};--d:${(c*p/100).toFixed(1)}" cx="45" cy="45" r="${r}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(c*p/100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 45 45)"/><text x="45" y="51" text-anchor="middle" font-size="18" font-weight="800" fill="#eef1fb">${big}</text></svg><div class="rl">${sub}</div></div>`}
+function joinKey(u,days){if(u&&u.joined)return new Date(u.joined).toLocaleDateString('en-CA');const ks=Object.keys(days).sort();return ks[0]||today()}
+function monthData(ym){
+  const u=S.user,days=S.prog?.days||{},gS=(S.prog?.goalMin||CFG.goalMin)*60,aS=CFG.attMin*60,t=today(),jk=joinKey(u,days);
+  const n=new Date(+ym.slice(0,4),+ym.slice(5,7),0).getDate(),first=new Date(+ym.slice(0,4),+ym.slice(5,7)-1,1).getDay();
+  const cells=[];let present=0,met=0,tot=0,elapsed=0;
+  for(let d=1;d<=n;d++){const k=ym+'-'+String(d).padStart(2,'0'),sec=(days[k]||0)+(k===t?S.pending:0);let st='n';
+    if(k<=t&&k>=jk){tot+=sec;if(sec>=gS){elapsed++;st='g';met++;present++}else if(sec>=aS){elapsed++;st='p';present++}else if(k===t)st='n';else{elapsed++;st='a'}}
+    else if(k>t)st='f';cells.push({d,k,sec,st})}
+  const tests=(S.tests||[]).filter(x=>x.done&&ymOf(x.done.at)===ym).sort((a,b)=>a.done.at-b.done.at).map(x=>({...x,pct:pctOf(x.done.score,x.done.total)}));
+  const avgT=tests.length?Math.round(tests.reduce((a,x)=>a+x.pct,0)/tests.length):null;
+  const subj={};tests.forEach(x=>{const k=x.subject||'General';(subj[k]=subj[k]||[]).push(x.pct)});
+  const subjAvg=Object.entries(subj).map(([k,v])=>({k,v:Math.round(v.reduce((a,b)=>a+b,0)/v.length),n:v.length})).sort((a,b)=>b.v-a.v);
+  const attP=pctOf(present,elapsed),goalP=pctOf(met,elapsed);
+  const overall=Math.round(avgT===null?0.55*attP+0.45*goalP:0.35*attP+0.25*goalP+0.40*avgT);
+  const grade=overall>=85?['A+','Excellent']:overall>=70?['A','Very good']:overall>=55?['B','Good']:overall>=40?['C','Needs improvement']:['D','Needs attention'];
+  const grands=(S.tests||[]).filter(x=>x.grand&&ymOf(x.at)===ym);
+  return{ym,n,first,cells,present,met,tot,elapsed,tests,avgT,subjAvg,attP,goalP,overall,grade,grands,avgMin:elapsed?Math.round(tot/60/elapsed):0}}
+function watchChart(m){const g=(S.prog?.goalMin||CFG.goalMin),W=m.n*12,H=110,max=Math.max(g*1.4,...m.cells.map(c=>c.sec/60),10),y=v=>H-8-(v/max)*(H-22);
+  return`<svg viewBox="0 0 ${W} ${H+14}" width="100%" role="img" aria-label="Daily watch time">${m.cells.map((c,i)=>{const v=c.sec/60,x=i*12+1,col=c.st==='g'?'#3ddc97':c.st==='p'?'#f5b942':'#3a4470';return c.st==='f'||c.st==='n'?'':`<rect x="${x}" y="${y(v)}" width="9" height="${Math.max(2,H-8-y(v))}" rx="3" fill="${col}"/>`}).join('')}
+<line x1="0" x2="${W}" y1="${y(g)}" y2="${y(g)}" stroke="#ffd98a" stroke-dasharray="4 4" stroke-width="1"/><text x="${W-2}" y="${y(g)-3}" text-anchor="end" font-size="9" fill="#ffd98a">goal ${g}m</text>
+${m.cells.filter(c=>c.d===1||c.d%5===0).map(c=>`<text x="${(c.d-1)*12+5.5}" y="${H+8}" text-anchor="middle" font-size="9" fill="#9aa6c8">${c.d}</text>`).join('')}</svg>`}
+function scoreChart(tests){if(!tests.length)return'';const W=300,H=120,px=i=>tests.length===1?W/2:20+i*(W-40)/(tests.length-1),py=v=>H-14-(v/100)*(H-28);
+  const pts=tests.map((x,i)=>`${px(i)},${py(x.pct)}`).join(' ');
+  return`<svg viewBox="0 0 ${W} ${H+10}" width="100%" role="img" aria-label="Test score trend">${[0,50,100].map(v=>`<line x1="14" x2="${W}" y1="${py(v)}" y2="${py(v)}" stroke="#222c52"/><text x="0" y="${py(v)+3}" font-size="9" fill="#9aa6c8">${v}</text>`).join('')}
+${tests.length>1?`<polyline points="${pts}" fill="none" stroke="#f5b942" stroke-width="2.5" stroke-linejoin="round"/>`:''}${tests.map((x,i)=>`<circle cx="${px(i)}" cy="${py(x.pct)}" r="5" fill="${x.pct>=60?'#3ddc97':'#ff6b6b'}" stroke="#0b1020" stroke-width="2"/><text x="${px(i)}" y="${py(x.pct)-9}" text-anchor="middle" font-size="9" fill="#eef1fb">${x.pct}%</text>`).join('')}</svg>`}
+function reportText(m){const u=S.user,gt=m.grands.find(x=>x.done);
+  return[`${CFG.brand} monthly report: ${u.name} (${u.cls}), ${monthName(m.ym)}`,`Attendance: ${m.present}/${m.elapsed} days (${m.attP}%)`,`Daily goal met: ${m.met} days`,`Average study time: ${m.avgMin} min/day`,
+  `Tests taken: ${m.tests.length}${m.avgT!==null?`, average ${m.avgT}%`:''}`,gt?`Monthly Grand Test: ${gt.done.score}/${gt.done.total}${gt.done.rank?` (rank ${gt.done.rank} of ${gt.done.of})`:''}`:'',`Overall: ${m.grade[0]} (${m.grade[1]}), progress score ${m.overall}/100`].filter(Boolean).join('\n')}
+function remark(m){if(m.elapsed<3)return'Too early in the month to judge. Keep going!';
+  const p=[];p.push(m.attP>=80?'Very regular in attendance.':m.attP>=50?'Attendance is okay but can improve.':'Attendance is low. Daily study is needed.');
+  if(m.avgT!==null)p.push(m.avgT>=75?'Test scores are strong.':m.avgT>=50?'Test scores are average. Revise weak topics.':'Test scores are low. Needs extra practice.');
+  if(m.subjAvg.length>1){p.push('Best subject: '+m.subjAvg[0].k+'. Needs work: '+m.subjAvg[m.subjAvg.length-1].k+'.')}return p.join(' ')}
+function grandCard(m){const cur=m.ym===ymOf(Date.now()),g=m.grands;
+  if(!g.length)return`<div class="card"><h3>🏆 Monthly Grand Test</h3><p class="mut">${cur?'A full-month test is held at the end of the month. It will appear here when it is released.':'No grand test was held this month.'}</p></div>`;
+  return g.map(t=>t.done?`<div class="card row" style="gap:14px;flex-wrap:nowrap"><div style="width:98px">${ring(pctOf(t.done.score,t.done.total),pctOf(t.done.score,t.done.total)+'%','Grand test','#f5b942')}</div><div><h3>🏆 ${esc(t.title)}</h3><div class="price">${t.done.score}/${t.done.total}</div>${t.done.rank?`<div class="mut">Rank ${t.done.rank} of ${t.done.of} students</div>`:''}</div></div>`
+   :`<div class="card"><h3>🏆 ${esc(t.title)}</h3><p class="mut">Monthly Grand Test: ${t.count} questions covering the full month.</p>${cur?`<button class="btn" data-act="startGrand" data-id="${t.id}">Start grand test</button>`:'<span class="tag">Not attempted</span>'}</div>`).join('')}
 function viewDash(){const u=S.user,g=S.prog?.goalMin||CFG.goalMin,st=stats(S.prog?.days||{},g);
-  return`<h2>Hi ${esc(u.name)} 👋</h2><p class="mut">${esc(u.cls)} • ${active(u)?`Plan: <b>${u.plan==='freetrial'?'Free trial':u.plan}</b> till ${new Date(u.paidUntil).toLocaleDateString()}`:'No active plan'}</p>
-${timerBar()}
-<div class="grid"><div class="card"><div class="mut">Current streak</div><div class="price">🔥 ${st.streak} days</div></div>
-<div class="card"><div class="mut">This month</div><div class="price">${mins(st.tot)} min</div><div class="mut">${st.met} days goal met</div></div></div>
+  const nowYm=ymOf(Date.now()),ym=S.dmonth||nowYm,m=monthData(ym),tab=S.dtab||'overview';
+  const jY=ymOf(joinKey(u,S.prog?.days||{})),canPrev=ym>jY,canNext=ym<nowYm;
+  const head=`<h2>Hi ${esc(u.name)} 👋</h2><p class="mut">${esc(u.cls)} • ${active(u)?`Plan: <b>${u.plan==='freetrial'?'Free trial':u.plan}</b> till ${new Date(u.paidUntil).toLocaleDateString()}`:'No active plan'}</p>${timerBar()}
+<div class="dtabs">${[['overview','Overview'],['attendance','Attendance'],['tests','Tests'],['report','Report']].map(([k,l])=>`<button class="${tab===k?'on':''}" data-act="dtab" data-t="${k}">${l}</button>`).join('')}</div>
+<div class="msw"><button data-act="dmonth" data-d="-1" ${canPrev?'':'disabled'} aria-label="Previous month">‹</button><b>${monthName(ym)}</b><button data-act="dmonth" data-d="1" ${canNext?'':'disabled'} aria-label="Next month">›</button></div>`;
+  let body='';
+  if(tab==='overview')body=`<div class="rings">${ring(m.overall,m.overall,'Overall progress','#f5b942')}${ring(m.attP,m.attP+'%','Attendance','#3ddc97')}${ring(m.goalP,m.goalP+'%','Daily goal met','#7aa7ff')}${ring(m.avgT??0,m.avgT===null?'–':m.avgT+'%','Avg test score','#ff9bd0')}</div>
+<div class="grid"><div class="card"><div class="mut">Current streak</div><div class="price">🔥 ${st.streak} days</div></div><div class="card"><div class="mut">Studied this month</div><div class="price">${(m.tot/3600).toFixed(1)} hrs</div><div class="mut">${m.met} days goal met</div></div></div>
+${grandCard(m)}<div class="card"><h3>Daily study time</h3>${watchChart(m)}<div class="lg2"><span><i style="background:#3ddc97"></i>Goal met</span><span><i style="background:#f5b942"></i>Present</span><span><i style="background:#3a4470"></i>Low</span></div></div>
 ${!active(u)?`<div class="card"><h3>${u.trialUsed?'Your free trial has ended':'Unlock classes'}</h3><p class="mut">Choose a plan to continue learning.</p><div class="row"><button class="btn alt" data-act="go" data-v="pay">View plans</button></div></div>`:''}
 ${canMentor(u)&&S.ownerWa?`<div class="card"><h3>Elite: chat with the owner</h3><p class="mut">Chat with the owner directly on WhatsApp.</p><a class="btn" style="text-decoration:none;display:inline-block" target="_blank" href="https://wa.me/${S.ownerWa}?text=${encodeURIComponent('Hi, I am '+u.name+' from Aurion EdTech.')}">Chat on WhatsApp</a></div>`:''}
-<div class="card"><h3>Your daily goal</h3><p class="mut">Watch ${g} minutes of classes every day. If the goal isn't met by evening, your parent is informed on WhatsApp.</p></div>`}
+<div class="card"><h3>Your daily goal</h3><p class="mut">Watch ${g} minutes of classes every day. A day counts as <b>present</b> when you study at least ${CFG.attMin} minutes. If the goal isn't met by evening, your parent is informed on WhatsApp.</p></div>`;
+  else if(tab==='attendance')body=`<div class="grid"><div class="card"><div class="mut">Present</div><div class="price">${m.present}/${m.elapsed}</div><div class="mut">${m.attP}% attendance</div></div><div class="card"><div class="mut">Goal met</div><div class="price">${m.met} days</div><div class="mut">Avg ${m.avgMin} min/day</div></div></div>
+<div class="card"><h3>Attendance calendar</h3><div class="cal">${['S','M','T','W','T','F','S'].map(x=>`<div class="h">${x}</div>`).join('')}${Array(m.first).fill('<div></div>').join('')}${m.cells.map(c=>`<div class="c ${c.st}${c.k===today()?' t':''}" title="${c.k}: ${Math.floor(c.sec/60)} min">${c.d}</div>`).join('')}</div>
+<div class="lg2"><span><i style="background:#3ddc97"></i>Goal met</span><span><i style="background:#f5b942"></i>Present (${CFG.attMin}+ min)</span><span><i style="background:#3a1620"></i>Absent</span></div></div>
+<div class="card"><h3>Daily study time</h3>${watchChart(m)}</div>`;
+  else if(tab==='tests')body=`${grandCard(m)}<div class="card"><h3>Score trend</h3>${m.tests.length?scoreChart(m.tests):'<p class="mut">No tests taken this month yet.</p>'}</div>
+${m.subjAvg.length?`<div class="card"><h3>Subject-wise average</h3>${m.subjAvg.map(s=>`<div class="hb"><div class="t"><span>${esc(s.k)} <span class="mut">(${s.n} test${s.n>1?'s':''})</span></span><b>${s.v}%</b></div><div class="bar"><i style="width:${s.v}%"></i></div></div>`).join('')}</div>`:''}
+<div class="card"><h3>Tests this month (${m.tests.length})</h3>${m.tests.slice().reverse().map(x=>`<div class="hb"><div class="t"><span>${x.grand?'🏆 ':''}${esc(x.title)}</span><b>${x.done.score}/${x.done.total}</b></div><div class="bar"><i style="width:${x.pct}%"></i></div></div>`).join('')||'<p class="mut">None yet. Open the Tests tab at the bottom to attempt one.</p>'}</div>`;
+  else body=`<div class="rep"><div style="text-align:center"><div style="color:var(--gold);font-weight:800;letter-spacing:1px">${esc(CFG.brand).toUpperCase()}</div><div class="mut">Monthly Progress Report • ${monthName(ym)}</div><h3 style="margin:8px 0 0">${esc(u.name)}</h3><div class="mut">${esc(u.cls)}</div></div>
+<div style="display:flex;justify-content:center;margin:12px 0">${ring(m.overall,m.grade[0],m.grade[1]+' • '+m.overall+'/100','#f5b942')}</div>
+<table><tr><td>Attendance</td><td>${m.present}/${m.elapsed} days (${m.attP}%)</td></tr><tr><td>Daily goal met</td><td>${m.met} days</td></tr><tr><td>Average study time</td><td>${m.avgMin} min/day</td></tr><tr><td>Total study time</td><td>${(m.tot/3600).toFixed(1)} hrs</td></tr><tr><td>Tests taken</td><td>${m.tests.length}</td></tr><tr><td>Average test score</td><td>${m.avgT===null?'–':m.avgT+'%'}</td></tr>
+${m.grands.map(t=>`<tr><td>🏆 ${esc(t.title)}</td><td>${t.done?t.done.score+'/'+t.done.total+(t.done.rank?' • Rank '+t.done.rank+'/'+t.done.of:''):'Not attempted'}</td></tr>`).join('')}</table>
+${m.subjAvg.length?`<div style="margin-top:10px">${m.subjAvg.map(s=>`<div class="hb"><div class="t"><span>${esc(s.k)}</span><b>${s.v}%</b></div><div class="bar"><i style="width:${s.v}%"></i></div></div>`).join('')}</div>`:''}
+<p style="margin:12px 0 0">${esc(remark(m))}</p></div>
+<div class="row noprint"><a class="btn" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(u.parentPhone||'')}?text=${encodeURIComponent(reportText(m))}">Send report to parent on WhatsApp</a><button class="btn alt" data-act="printRep">Save as PDF / Print</button></div>`;
+  return head+body}
 function locked(msg){return`<div class="card"><h3>🔒 ${msg}</h3><button class="btn" data-act="go" data-v="pay">Unlock</button></div>`}
 function viewLearn(){const u=S.user;if(!active(u))return locked('Recorded classes need an active plan');
   const list=S.content.recorded,cur=S.watching;
@@ -271,7 +349,7 @@ function viewAI(){const u=S.user;if(!active(u))return locked('AI practice needs 
 ${S.qs?S.qs.map((q,i)=>`<div class="q"><b>${i+1}. ${esc(q.q)}</b>${q.options.map((o,j)=>{const a=S.answers[i];const cls=a===undefined?'':(j===q.answer?'right':(j===a?'wrong':''));return`<button class="opt ${cls}" data-act="ans" data-i="${i}" data-j="${j}">${esc(o)}</button>`}).join('')}${S.answers[i]!==undefined?`<div class="mut">💡 ${esc(q.explanation||'')}</div>`:''}</div>`).join(''):''}
 ${S.qs&&Object.keys(S.answers).length===S.qs.length?`<div class="card"><b>Score: ${S.qs.filter((q,i)=>S.answers[i]===q.answer).length} / ${S.qs.length}</b></div>`:''}`}
 const wmark=()=>S.user?`<div class="wm">${esc(S.user.name)} • ${esc(String(S.user.phone||'').slice(-4))}</div>`:'';
-const resultMsg=(n,t,s,tot)=>`Aurion EdTech test result: ${n} scored ${s}/${tot} in "${t}".`;
+const resultMsg=(n,t,s,tot,w,k)=>`Aurion EdTech test result: ${n} scored ${s}/${tot} in "${t}".`+(w==null?'':` Correct: ${s}, Incorrect: ${w}, Not attempted: ${k}.`);
 function parseMcq(txt){
   const qs=[];let cur=null;
   const push=()=>{if(!cur)return;if(!cur.q||cur.options.length!==4||cur.answer<0)throw new Error('Check this question: "'+(cur.q||'(empty)').slice(0,40)+'" has '+cur.options.length+' options and '+(cur.answer<0?'no answer line':'an answer')+'. Each needs 4 options (A to D) and a line like Ans: B');qs.push(cur);cur=null};
@@ -286,12 +364,18 @@ function parseMcq(txt){
   if(!qs.length)throw new Error('No questions found. Use the format shown below the box.');
   return qs}
 function viewTests(){const u=S.user;if(!active(u))return locked('Tests need an active plan');
-  if(S.testRes){const r=S.testRes,t=S.test;return`<h2>${esc(t.title)}</h2>
-<div class="card"><div class="mut">Your score</div><div class="price">${r.score} / ${r.total}</div>
-<div class="row" style="margin-top:10px"><a class="btn" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(u.parentPhone||'')}?text=${encodeURIComponent(resultMsg(u.name,t.title,r.score,r.total))}">Send score to parent on WhatsApp</a><button class="btn alt" data-act="closeTest">Back to tests</button></div></div>
-${t.questions.map((q,i)=>`<div class="q"><b>${i+1}. ${esc(q.q)}</b>${q.options.map((o,j)=>`<div class="opt ${j===r.answers[i]?'right':(j===S.testAns[i]?'wrong':'')}">${esc(o)}</div>`).join('')}</div>`).join('')}`}
+  if(S.testRes){const r=S.testRes,t=S.test,f=S.rfilter||'all';
+    const st=t.questions.map((q,i)=>{const a=S.testAns[i];return a==null||a<0?'s':(a===r.answers[i]?'c':'w')});
+    const c=st.filter(x=>x==='c').length,w=st.filter(x=>x==='w').length,k=st.filter(x=>x==='s').length,pc=pctOf(c,r.total);
+    const shown=t.questions.map((q,i)=>({q,i,s:st[i]})).filter(x=>f==='all'||x.s===f);
+    return`<h2>${esc(t.title)}</h2>
+<div class="card"><div class="row" style="gap:14px;flex-wrap:nowrap"><div style="width:98px">${ring(pc,pc+'%','Score',pc>=60?'#3ddc97':pc>=40?'#f5b942':'#ff6b6b')}</div><div><div class="mut">Your score</div><div class="price">${r.score} / ${r.total}</div><div class="mut">1 mark each, no negative marking</div></div></div>
+<div class="grid" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px"><div class="q" style="margin:0;text-align:center"><div style="font-size:22px;font-weight:800;color:var(--ok)">${c}</div><div class="mut">✅ Correct</div></div><div class="q" style="margin:0;text-align:center"><div style="font-size:22px;font-weight:800;color:var(--bad)">${w}</div><div class="mut">❌ Incorrect</div></div><div class="q" style="margin:0;text-align:center"><div style="font-size:22px;font-weight:800;color:var(--mut)">${k}</div><div class="mut">⬜ Not attempted</div></div></div>
+<div class="row" style="margin-top:12px"><a class="btn" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(u.parentPhone||'')}?text=${encodeURIComponent(resultMsg(u.name,t.title,r.score,r.total,w,k))}">Send score to parent on WhatsApp</a><button class="btn alt" data-act="closeTest">Back to tests</button></div></div>
+<div class="dtabs">${[['all','All ('+r.total+')'],['w','❌ '+w],['s','⬜ '+k],['c','✅ '+c]].map(([x,l])=>`<button class="${f===x?'on':''}" data-act="rfilter" data-f="${x}">${l}</button>`).join('')}</div>
+${shown.map(({q,i,s})=>`<div class="q"><b>${s==='c'?'✅':s==='w'?'❌':'⬜'} ${i+1}. ${esc(q.q)}</b>${s==='s'?'<div class="mut" style="margin:4px 0">Not attempted. The correct answer is highlighted.</div>':''}${q.options.map((o,j)=>`<div class="opt ${j===r.answers[i]?'right':(j===S.testAns[i]?'wrong':'')}">${esc(o)}${j===r.answers[i]?' ✓':''}${j===S.testAns[i]&&j!==r.answers[i]?' (your answer)':''}</div>`).join('')}</div>`).join('')||'<div class="card mut">Nothing here.</div>'}`}
   if(S.test){const t=S.test;return`<h2>${esc(t.title)}</h2>${t.questions.map((q,i)=>`<div class="q"><b>${i+1}. ${esc(q.q)}</b>${q.options.map((o,j)=>`<button class="opt ${S.testAns[i]===j?'sel':''}" data-act="pick" data-i="${i}" data-j="${j}">${esc(o)}</button>`).join('')}</div>`).join('')}<button class="btn" style="width:100%" data-act="submitTest">Submit test (${Object.keys(S.testAns).length}/${t.questions.length} answered)</button>`}
-  return`<h2>Tests</h2>${S.tests.length?S.tests.map(t=>`<div class="card row" style="justify-content:space-between"><div><h3>${esc(t.title)}</h3><span class="tag">${esc(t.subject||'')}</span> <span class="mut">${t.count} questions</span></div>${t.done?`<span class="tag">Score ${t.done.score}/${t.done.total}</span>`:`<button class="btn sm" data-act="startTest" data-id="${t.id}">Start</button>`}</div>`).join(''):'<div class="card mut">No tests yet.</div>'}`}
+  return`<h2>Tests</h2>${S.tests.length?S.tests.map(t=>`<div class="card row" style="justify-content:space-between"><div><h3>${t.grand?'🏆 ':''}${esc(t.title)}</h3>${t.grand?'<span class="tag" style="background:var(--gold);color:#1a1300">Monthly Grand Test</span> ':''}<span class="tag">${esc(t.subject||'')}</span> <span class="mut">${t.count} questions</span></div>${t.done?`<span class="tag">Score ${t.done.score}/${t.done.total}${t.done.wrong==null?'':` • ✅${t.done.correct} ❌${t.done.wrong} ⬜${t.done.skipped}`}${t.done.rank?` • Rank ${t.done.rank}/${t.done.of}`:''}</span>`:`<button class="btn sm" data-act="startTest" data-id="${t.id}">Start</button>`}</div>`).join(''):'<div class="card mut">No tests yet.</div>'}`}
 function viewMentor(){const u=S.user;
   return`<h2>Personal mentorship</h2><div class="card"><p class="mut">Get 1:1 guidance directly from the owner: study plans, doubt-solving, career advice.</p>
 ${canMentor(u)?`<form data-form="mentor"><label>What do you need help with?</label><textarea name="msg" rows="3" required></textarea><div class="row"><button class="btn">Request session</button>${S.ownerWa?`<a class="btn alt" style="text-decoration:none" target="_blank" href="https://wa.me/${S.ownerWa}?text=${encodeURIComponent('Hi, I am '+u.name+' from Aurion EdTech. I need mentorship.')}">WhatsApp owner</a>`:''}</div></form>`:`<p>🔒 Included in the <b>Elite</b> plan.</p><button class="btn" data-act="go" data-v="pay">Upgrade</button>`}</div>`}
@@ -323,9 +407,9 @@ function viewAdmin(){
 <div class="card"><h3>Parent alerts (WhatsApp)</h3><p class="mut">Tap a button to see parents to message. Each name opens WhatsApp with the message ready, so just press send.</p>
 <div class="row"><button class="btn" data-act="alerts" data-kind="daily">Today: goal not met</button><button class="btn alt" data-act="alerts" data-kind="monthly">Monthly reports</button></div><div id="alertout" style="margin-top:10px"></div></div>
 <div class="card"><h3>Students (${a.students.length})</h3><table><tr><th>Name</th><th>Class</th><th>Parent</th><th>Plan</th><th></th></tr>${a.students.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.cls)}</td><td>${esc(s.parentPhone)}</td><td>${esc(s.plan||'-')} <span class="mut">${s.paidUntil>Date.now()?'till '+new Date(s.paidUntil).toLocaleDateString():'inactive'}</span></td><td><button class="btn sm" data-act="grant" data-id="${s.id}">+7 days</button></td></tr>`).join('')}</table></div>
-<div class="card"><h3>Create MCQ test</h3><form data-form="addtest"><input name="title" placeholder="Test title" required><input name="subject" placeholder="Subject"><textarea name="paper" rows="10" placeholder="Q: What is 2+2?&#10;A) 3&#10;B) 4&#10;C) 5&#10;D) 6&#10;Ans: B&#10;&#10;Q: Next question..." required></textarea><button class="btn">Upload test</button></form><p class="mut">Format: Q: question, then options A) B) C) D), then Ans: letter. Leave a blank line between questions.</p></div>
-<div class="card"><h3>Uploaded tests (${a.tests.length})</h3>${a.tests.map(t=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(t.title)} <span class="mut">${esc(t.subject||'')} • ${t.count} Q</span></span><button class="btn sm" data-act="deltest" data-id="${t.id}">Delete</button></div>`).join('')||'<p class="mut">None</p>'}</div>
-<div class="card"><h3>Test results</h3>${a.results.slice().reverse().slice(0,50).map(r=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(r.name)}: ${esc(r.testTitle)} <b>${r.score}/${r.total}</b></span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(r.parentPhone)}?text=${encodeURIComponent(resultMsg(r.name,r.testTitle,r.score,r.total))}">Send to parent</a></div>`).join('')||'<p class="mut">None</p>'}</div>
+<div class="card"><h3>Create MCQ test</h3><form data-form="addtest"><input name="title" placeholder="Test title" required><input name="subject" placeholder="Subject"><label style="display:flex;gap:8px;align-items:center;margin:4px 0 10px;color:var(--txt)"><input type="checkbox" name="grand" style="width:auto;margin:0"> Monthly Grand Test (full month syllabus)</label><textarea name="paper" rows="10" placeholder="Q: What is 2+2?&#10;A) 3&#10;B) 4&#10;C) 5&#10;D) 6&#10;Ans: B&#10;&#10;Q: Next question..." required></textarea><button class="btn">Upload test</button></form><p class="mut">Format: Q: question, then options A) B) C) D), then Ans: letter. Leave a blank line between questions.</p></div>
+<div class="card"><h3>Uploaded tests (${a.tests.length})</h3>${a.tests.map(t=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${t.grand?'🏆 ':''}${esc(t.title)} <span class="mut">${esc(t.subject||'')} • ${t.count} Q${t.grand?' • Grand test':''}</span></span><button class="btn sm" data-act="deltest" data-id="${t.id}">Delete</button></div>`).join('')||'<p class="mut">None</p>'}</div>
+<div class="card"><h3>Test results</h3>${a.results.slice().reverse().slice(0,50).map(r=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(r.name)}: ${esc(r.testTitle)} <b>${r.score}/${r.total}</b>${r.wrong==null?'':` <span class="mut">✅${r.correct} ❌${r.wrong} ⬜${r.skipped}</span>`}</span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(r.parentPhone)}?text=${encodeURIComponent(resultMsg(r.name,r.testTitle,r.score,r.total,r.wrong,r.skipped))}">Send to parent</a></div>`).join('')||'<p class="mut">None</p>'}</div>
 <div class="card"><h3>Messages from visitors</h3>${a.contacts.map(c=>`<div class="row" style="justify-content:space-between;margin:8px 0"><span><b>${esc(c.name)}</b> (${esc(c.phone)}): ${esc(c.message)}</span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(c.phone)}">Reply on WhatsApp</a></div>`).join('')||'<p class="mut">None</p>'}</div>
 <div class="card"><h3>Mentorship requests</h3>${a.mentor.map(m=>`<div class="row" style="justify-content:space-between;margin:8px 0"><span><b>${esc(m.name)}</b>: ${esc(m.msg)}</span>${m.phone?`<a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(m.phone)}">Reply on WhatsApp</a>`:''}</div>`).join('')||'<p class="mut">None</p>'}</div>`}
 
@@ -345,22 +429,28 @@ async function load(){
   try{S.user={...S.user,...(await D.me(S.user))};LS.set('aurion_user',S.user)}catch{}
   try{S.prog=await D.progress(S.user)}catch{S.prog={days:{},goalMin:CFG.goalMin}}
   try{S.content=await D.content()}catch{}
+  try{S.tests=await D.tests(S.user)}catch{S.tests=[]}
   try{S.ownerWa=(canMentor(S.user)&&D.mode==='server')?(await D.srv('/owner-contact')).wa:null}catch{S.ownerWa=null}
 }
 async function go(v,pop){if(!pop&&v!==S.view){try{history.pushState({v},'')}catch(e){}}flush();S.playing=false;if(v!=='live')S.liveRoom=null;if(v!=='learn')S.watching=null;if(v!=='tests'){S.test=null;S.testRes=null;S.testAns={}}S.view=v;
   if(S.user&&v!=='home')await load();
-  if(v==='tests'&&S.user){try{S.tests=await D.tests(S.user)}catch(e){toast(e.message)}}
+  if((v==='tests'||v==='dash')&&S.user){try{S.tests=await D.tests(S.user)}catch(e){if(v==='tests')toast(e.message);else S.tests=[]}}
   if(v==='admin'&&S.adminKey)await refreshAdmin();
   render()}
 async function refreshAdmin(){try{S.adminData={students:await D.admin.students(),payments:await D.admin.payments(),mentor:await D.admin.mentorReqs(),contacts:await D.admin.contacts(),results:await D.admin.results(),tests:await D.admin.tests()}}catch(e){toast(e.message);S.adminKey=null}}
 const acts={
+  rfilter(a){S.rfilter=a.dataset.f;render()},
+  dtab(a){S.dtab=a.dataset.t;render()},
+  dmonth(a){const [y,mo]=(S.dmonth||ymOf(Date.now())).split('-').map(Number),d=new Date(y,mo-1+(+a.dataset.d),1);S.dmonth=d.toLocaleDateString('en-CA').slice(0,7);render()},
+  printRep(){window.print()},
+  async startGrand(a){await go('tests');await acts.startTest(a)},
   async install(){if(!deferredInstall)return;deferredInstall.prompt();try{await deferredInstall.userChoice}catch(e){}deferredInstall=null;render()},
   go:a=>go(a.dataset.v),
   logout(){flush();S.user=null;D.token=null;LS.set('aurion_user',null);S.view='home';render()},
   toggleReg(){S.authReg=!S.authReg;render()},
   async startTest(a){try{S.test=await D.testQs(S.user,a.dataset.id);S.testAns={};S.testRes=null;subPush();render();window.scrollTo(0,0)}catch(e){toast(e.message)}},
   pick(a){S.testAns[+a.dataset.i]=+a.dataset.j;render()},
-  async submitTest(){try{const t=S.test;S.testRes=await D.submitTest(S.user,t.id,t.questions.map((_,i)=>S.testAns[i]??-1));render();window.scrollTo(0,0)}catch(e){toast(e.message)}},
+  async submitTest(){const t0=S.test,un=t0.questions.length-Object.keys(S.testAns).length;if(un>0&&!confirm(un+' question'+(un>1?'s are':' is')+' not attempted. Submit anyway?'))return;try{const t=S.test;S.rfilter='all';S.testRes=await D.submitTest(S.user,t.id,t.questions.map((_,i)=>S.testAns[i]??-1));render();window.scrollTo(0,0)}catch(e){toast(e.message)}},
   async closeTest(){S.test=null;S.testRes=null;S.testAns={};await go('tests')},
   play(a){S.watching=S.content.recorded.find(c=>c.id===a.dataset.id);S.playing=false;subPush();render();window.scrollTo(0,0)},
   joinLive(a){S.liveRoom=a.dataset.room;subPush();render()},
@@ -384,7 +474,7 @@ document.addEventListener('submit',async e=>{
     else if(k==='genq'){toast('Generating…');const r=await D.genQ({...v,cls:S.user.cls});S.qs=r.questions;S.answers={};if(r.demo)toast('Demo questions. Connect the backend for real AI.');render()}
     else if(k==='pay'){await D.pay(S.user,S.selPlan,v.utr);S.selPlan=null;toast('Submitted! Owner will verify and activate.');render()}
     else if(k==='contact'){if(!/^\d{10}$/.test(v.phone))throw new Error('Enter a 10-digit number');await D.contact(v);f.reset();toast('Message sent. The owner will contact you.')}
-    else if(k==='addtest'){const questions=parseMcq(v.paper);await D.admin.addTest({title:v.title,subject:v.subject,questions});toast('Test uploaded: '+questions.length+' questions');f.reset()}
+    else if(k==='addtest'){const questions=parseMcq(v.paper);await D.admin.addTest({title:v.title,subject:v.subject,questions,grand:v.grand==='on'||v.grand===true});toast('Test uploaded: '+questions.length+' questions');f.reset();await refreshAdmin();render()}
     else if(k==='mentor'){await D.mentor(S.user,v.msg);f.reset();toast('Request sent to the owner')}
     else if(k==='adminlogin'){S.adminKey=v.key;if(D.mode==='demo'&&v.key!==CFG.adminKey){S.adminKey=null;throw new Error('Wrong key')}await go('admin')}
     else if(k==='addrec'){if(!ytId(v.url))throw new Error('Invalid YouTube link');await D.admin.add('recorded',v);toast('Lecture added');f.reset()}
