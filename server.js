@@ -51,7 +51,7 @@ const save = () => { persist(); };
 const uid = () => crypto.randomBytes(5).toString('hex');
 const today = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const hash = (pin, salt) => crypto.scryptSync(pin, salt, 32).toString('hex');
-const pub = s => ({ id: s.id, name: s.name, cls: s.cls, phone: s.phone, parentPhone: s.parentPhone, plan: s.plan, paidUntil: s.paidUntil, trialUsed: s.trialUsed });
+const pub = s => ({ id: s.id, name: s.name, cls: s.cls, phone: s.phone, parentPhone: s.parentPhone, plan: s.plan, paidUntil: s.paidUntil, trialUsed: s.trialUsed, joined: s.joined || 0 });
 
 /* ---------- SMS (Twilio). Swap for MSG91/Fast2SMS if you prefer ---------- */
 async function sendSMS(to, body) {
@@ -98,7 +98,7 @@ app.post('/api/register', (req, res) => {
   if (Object.values(db.students).some(s => s.phone === phone)) return res.status(400).json({ error: 'Phone already registered' });
   const salt = uid();
   const grant = Object.values(db.students).filter(x => x.parentPhone === parentPhone && x.trialUsed).length < 2; // 7-day free trial, max 2 per parent number
-  const s = { id: uid(), name: String(name).slice(0, 60), cls: String(cls).slice(0, 40), phone, parentPhone, salt, pinHash: hash(pin, salt), token: uid() + uid(), plan: grant ? 'freetrial' : null, paidUntil: grant ? Date.now() + 7 * 864e5 : 0, trialUsed: grant, watch: {} };
+  const s = { id: uid(), name: String(name).slice(0, 60), cls: String(cls).slice(0, 40), phone, parentPhone, salt, pinHash: hash(pin, salt), token: uid() + uid(), plan: grant ? 'freetrial' : null, paidUntil: grant ? Date.now() + 7 * 864e5 : 0, trialUsed: grant, watch: {}, joined: Date.now() };
   db.students[s.id] = s; save();
   res.json({ token: s.token, user: pub(s) });
 });
@@ -239,15 +239,15 @@ app.post('/api/admin/run-monthly', admin, async (_, res) => res.json({ sent: awa
 
 /* ---------- MCQ tests made by the owner (no AI cost) ---------- */
 app.post('/api/admin/tests', admin, (req, res) => {
-  const { title, subject, questions } = req.body;
+  const { title, subject, questions, grand } = req.body;
   if (!title || !Array.isArray(questions) || !questions.length || questions.length > 200) return res.status(400).json({ error: 'Invalid test' });
   const ok = questions.every(q => q.q && Array.isArray(q.options) && q.options.length === 4 && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < 4);
   if (!ok) return res.status(400).json({ error: 'Each question needs 4 options and a correct answer' });
-  db.tests.push({ id: uid(), title: String(title).slice(0, 100), subject: String(subject || '').slice(0, 60), at: Date.now(),
+  db.tests.push({ id: uid(), title: String(title).slice(0, 100), subject: String(subject || '').slice(0, 60), at: Date.now(), grand: !!grand,
     questions: questions.map(q => ({ q: String(q.q).slice(0, 500), options: q.options.map(o => String(o).slice(0, 200)), answer: q.answer })) });
   save(); res.json({ ok: true });
 });
-app.get('/api/admin/tests', admin, (_, res) => res.json({ tests: db.tests.map(t => ({ id: t.id, title: t.title, subject: t.subject, count: t.questions.length })) }));
+app.get('/api/admin/tests', admin, (_, res) => res.json({ tests: db.tests.map(t => ({ id: t.id, title: t.title, subject: t.subject, count: t.questions.length, grand: !!t.grand })) }));
 app.delete('/api/admin/tests/:id', admin, (req, res) => {
   const n = db.tests.length;
   db.tests = db.tests.filter(t => t.id !== req.params.id);
@@ -266,7 +266,15 @@ app.post('/api/admin/students/:id/grant', admin, (req, res) => {
 app.get('/api/admin/results', admin, (_, res) => res.json({ results: db.results }));
 app.get('/api/tests', auth, (req, res) => {
   if (!active(req.s)) return res.status(402).json({ error: 'Plan required' });
-  res.json({ tests: db.tests.map(t => ({ id: t.id, title: t.title, subject: t.subject, count: t.questions.length, done: db.results.find(r => r.testId === t.id && r.studentId === req.s.id) || null })) });
+  res.json({ tests: db.tests.map(t => {
+    const mine = db.results.find(r => r.testId === t.id && r.studentId === req.s.id) || null;
+    let done = null;
+    if (mine) {
+      done = { score: mine.score, total: mine.total, correct: mine.correct, wrong: mine.wrong, skipped: mine.skipped, at: mine.at };
+      if (t.grand) { const all = db.results.filter(r => r.testId === t.id); done.rank = 1 + all.filter(r => r.score > mine.score).length; done.of = all.length; }
+    }
+    return { id: t.id, title: t.title, subject: t.subject, count: t.questions.length, grand: !!t.grand, at: t.at, done };
+  }) });
 });
 app.get('/api/tests/:id', auth, (req, res) => {
   if (!active(req.s)) return res.status(402).json({ error: 'Plan required' });
@@ -280,10 +288,13 @@ app.post('/api/tests/:id/submit', auth, (req, res) => {
   if (!t) return res.status(404).json({ error: 'Test not found' });
   if (db.results.some(r => r.testId === t.id && r.studentId === req.s.id)) return res.status(400).json({ error: 'You already submitted this test' });
   const ans = Array.isArray(req.body.answers) ? req.body.answers : [];
-  const score = t.questions.filter((q, i) => ans[i] === q.answer).length;
-  db.results.push({ id: uid(), testId: t.id, testTitle: t.title, studentId: req.s.id, name: req.s.name, parentPhone: req.s.parentPhone, score, total: t.questions.length, at: Date.now() });
+  const total = t.questions.length;
+  const skipped = t.questions.filter((q, i) => !(Number.isInteger(ans[i]) && ans[i] >= 0 && ans[i] < 4)).length; // not attempted
+  const score = t.questions.filter((q, i) => ans[i] === q.answer).length;       // correct (1 mark each, no negative marking)
+  const wrong = total - score - skipped;
+  db.results.push({ id: uid(), testId: t.id, testTitle: t.title, studentId: req.s.id, name: req.s.name, parentPhone: req.s.parentPhone, score, total, correct: score, wrong, skipped, at: Date.now() });
   save();
-  res.json({ score, total: t.questions.length, answers: t.questions.map(q => q.answer) });
+  res.json({ score, total, correct: score, wrong, skipped, answers: t.questions.map(q => q.answer) });
 });
 
 /* ---------- WhatsApp alert lists for the owner (no SMS cost) ---------- */
