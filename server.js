@@ -1,7 +1,6 @@
 // Aurion EdTech backend: students, watch-time, AI questions, UPI payment approval, parent SMS alerts, monthly reports.
 require('dotenv').config();
 const express = require('express');
-const cors = require('cors');
 const cron = require('node-cron');
 const fs = require('fs');
 const path = require('path');
@@ -19,7 +18,7 @@ const clean = v => String(v || '').replace(/\s+/g, '').replace(/^["']+|["']+$/g,
 const SB_URL = clean(process.env.SUPABASE_URL).replace(/\/+$/, ''), SB_KEY = clean(process.env.SUPABASE_KEY);
 if (SB_URL || SB_KEY) console.log(`Supabase config: host=${SB_URL.replace(/^https?:\/\//, '')} keyStart=${SB_KEY.slice(0, 10)} keyLength=${SB_KEY.length}`);
 const CRON_KEY = process.env.CRON_KEY || ADMIN_KEY;
-let db = { students: {}, payments: [], recorded: [], live: [], mentor: [], alertLog: [], monthlySent: {}, contacts: [], tests: [], results: [] };
+let db = { students: {}, payments: [], recorded: [], live: [], mentor: [], alertLog: [], monthlySent: {}, contacts: [], tests: [], results: [], resets: [] };
 // New-style keys (sb_secret_...) go only in the apikey header; old JWT keys (eyJ...) also go in Authorization.
 const sbHeaders = { apikey: SB_KEY, ...(String(SB_KEY).startsWith('eyJ') ? { Authorization: 'Bearer ' + SB_KEY } : {}), 'Content-Type': 'application/json' };
 async function loadDb() {
@@ -51,7 +50,7 @@ const save = () => { persist(); };
 const uid = () => crypto.randomBytes(5).toString('hex');
 const today = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const hash = (pin, salt) => crypto.scryptSync(pin, salt, 32).toString('hex');
-const pub = s => ({ id: s.id, name: s.name, cls: s.cls, phone: s.phone, parentPhone: s.parentPhone, plan: s.plan, paidUntil: s.paidUntil, trialUsed: s.trialUsed, joined: s.joined || 0 });
+const pub = s => ({ id: s.id, name: s.name, cls: s.cls, grade: s.grade || null, stream: s.stream || null, phone: s.phone, parentPhone: s.parentPhone, plan: s.plan, paidUntil: s.paidUntil, trialUsed: s.trialUsed, joined: s.joined || 0 });
 
 /* ---------- SMS (Twilio). Swap for MSG91/Fast2SMS if you prefer ---------- */
 async function sendSMS(to, body) {
@@ -67,9 +66,37 @@ async function sendSMS(to, body) {
   return r.ok;
 }
 
+/* ---------- classes ---------- */
+const GRADES = ['6', '7', '8', '9', '10', '11', '12'];
+const OPEN_GRADES = ['6', '7', '8', '9', '10', '12']; // Class 11 = awaiting (enrolment closed)
+const gradeOf = s => s.grade || (String(s.cls || '').match(/\b(1[0-2]|[6-9])\b/) || [])[1] || null; // legacy students: read class from text
+const forStudent = (items, s) => { const g = gradeOf(s); return items.filter(x => !x.grade || x.grade === g); };
+
+/* ---------- security helpers ---------- */
+const same = (a, b) => { const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest(); return crypto.timingSafeEqual(x, y); };
+const hits = {}; // simple in-memory rate limiter
+function limit(name, max, ms) {
+  return (req, res, next) => {
+    const k = name + ':' + req.ip, now = Date.now();
+    const h = hits[k] = (hits[k] && hits[k].until > now) ? hits[k] : { n: 0, until: now + ms };
+    if (++h.n > max) return res.status(429).json({ error: 'Too many attempts. Please try again after some time.' });
+    next();
+  };
+}
+setInterval(() => { const n = Date.now(); for (const k in hits) if (hits[k].until < n) delete hits[k]; }, 600000).unref();
+const WEAK = new Set(['0000', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999', '1234', '4321', '1212', '2580', '0123', '1004']);
+const weakPin = (pin, phone) => WEAK.has(pin) || String(phone).endsWith(pin);
+
 /* ---------- app ---------- */
 const app = express();
-app.use(cors());
+app.set('trust proxy', 1); // Render sits behind a proxy: real visitor IP
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Strict-Transport-Security': 'max-age=15552000', 'Permissions-Policy': 'geolocation=(), payment=()' });
+  if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
+  next();
+});
 app.use(express.json({ limit: '200kb' }));
 // App icons are embedded in icons-data.js (so no image files need uploading)
 try {
@@ -86,30 +113,76 @@ const auth = (req, res, next) => {
   if (!s) return res.status(401).json({ error: 'Please login again' });
   req.s = s; next();
 };
-const admin = (req, res, next) => (req.headers['x-admin'] === ADMIN_KEY ? next() : res.status(403).json({ error: 'Wrong owner key' }));
+const adminFail = {};
+const admin = (req, res, next) => {
+  const f = adminFail[req.ip];
+  if (f && f.n >= 8 && f.until > Date.now()) return res.status(429).json({ error: 'Too many wrong owner keys. Try after 15 minutes.' });
+  if (same(req.headers['x-admin'] || '', ADMIN_KEY)) { delete adminFail[req.ip]; return next(); }
+  const x = adminFail[req.ip] = (f && f.until > Date.now()) ? f : { n: 0, until: Date.now() + 900000 }; x.n++;
+  res.status(403).json({ error: 'Wrong owner key' });
+};
 const active = s => s.paidUntil > Date.now();
 const ten = v => /^\d{10}$/.test(String(v));
 
 app.get('/api/health', (_, res) => res.json({ ok: true }));
 
-app.post('/api/register', (req, res) => {
-  const { name, cls, phone, parentPhone, pin } = req.body;
-  if (!name || !cls || !ten(phone) || !ten(parentPhone) || !/^\d{4}$/.test(pin)) return res.status(400).json({ error: 'Please fill all fields correctly' });
+app.get('/api/classes', (_, res) => res.json({ grades: GRADES, open: OPEN_GRADES }));
+app.post('/api/register', limit('reg', 10, 3600000), (req, res) => {
+  const { name, phone, parentPhone, pin } = req.body;
+  const grade = String(req.body.grade || ''), stream = grade === '12' ? 'PCB' : null;
+  if (!name || !ten(phone) || !ten(parentPhone) || !/^\d{4}$/.test(pin)) return res.status(400).json({ error: 'Please fill all fields correctly' });
+  if (!GRADES.includes(grade)) return res.status(400).json({ error: 'Please select your class' });
+  if (grade === '11') return res.status(400).json({ error: 'Class 11 is coming soon (awaiting). Enrolment is not open yet.' });
+  if (weakPin(String(pin), phone)) return res.status(400).json({ error: 'PIN is too easy to guess (like 1234 or 0000). Choose a harder 4-digit PIN.' });
   if (Object.values(db.students).some(s => s.phone === phone)) return res.status(400).json({ error: 'Phone already registered' });
   const salt = uid();
   const grant = Object.values(db.students).filter(x => x.parentPhone === parentPhone && x.trialUsed).length < 2; // 7-day free trial, max 2 per parent number
-  const s = { id: uid(), name: String(name).slice(0, 60), cls: String(cls).slice(0, 40), phone, parentPhone, salt, pinHash: hash(pin, salt), token: uid() + uid(), plan: grant ? 'freetrial' : null, paidUntil: grant ? Date.now() + 7 * 864e5 : 0, trialUsed: grant, watch: {}, joined: Date.now() };
+  const s = { id: uid(), name: String(name).slice(0, 60), cls: stream ? 'Class 12 PCB' : 'Class ' + grade, grade, stream, phone, parentPhone, salt, pinHash: hash(pin, salt), token: uid() + uid(), plan: grant ? 'freetrial' : null, paidUntil: grant ? Date.now() + 7 * 864e5 : 0, trialUsed: grant, watch: {}, joined: Date.now() };
   db.students[s.id] = s; save();
   res.json({ token: s.token, user: pub(s) });
 });
 
-app.post('/api/login', (req, res) => {
-  const s = Object.values(db.students).find(x => x.phone === req.body.phone);
-  if (!s || hash(String(req.body.pin), s.salt) !== s.pinHash) return res.status(401).json({ error: 'Wrong phone or PIN' });
+app.post('/api/login', limit('login', 30, 900000), (req, res) => {
+  const s = Object.values(db.students).find(x => x.phone === String(req.body.phone));
+  if (s && s.lockUntil > Date.now()) return res.status(429).json({ error: 'Too many wrong PINs. Account locked for 15 minutes. Use "Forgot PIN" if needed.' });
+  const okPin = s && same(hash(String(req.body.pin), s.salt), s.pinHash);
+  if (!s) hash(String(req.body.pin), 'x'); // keep timing similar
+  if (!okPin) {
+    if (s) { s.fails = (s.fails || 0) + 1; if (s.fails >= 5) { s.lockUntil = Date.now() + 900000; s.fails = 0; } save(); }
+    return res.status(401).json({ error: 'Wrong phone or PIN' });
+  }
+  s.fails = 0; s.lockUntil = 0;
   s.token = uid() + uid(); save();
   res.json({ token: s.token, user: pub(s) });
 });
 
+/* ---------- forgot PIN: owner-assisted one-time code (no SMS cost) ---------- */
+app.post('/api/forgot', limit('forgot', 5, 3600000), (req, res) => {
+  const s = Object.values(db.students).find(x => x.phone === String(req.body.phone) && x.parentPhone === String(req.body.parentPhone));
+  if (s && !db.resets.some(r => r.studentId === s.id && !r.code && Date.now() - r.at < 864e5)) { db.resets.push({ id: uid(), studentId: s.id, name: s.name, phone: s.phone, parentPhone: s.parentPhone, at: Date.now(), code: null }); save(); }
+  res.json({ ok: true }); // same reply whether or not the account exists
+});
+app.post('/api/reset-pin', limit('reset', 15, 3600000), (req, res) => {
+  const bad = () => res.status(400).json({ error: 'Code is wrong or expired. Ask the owner for a new code.' });
+  const s = Object.values(db.students).find(x => x.phone === String(req.body.phone));
+  const pin = String(req.body.pin || '');
+  if (!/^\d{4}$/.test(pin)) return res.status(400).json({ error: 'New PIN must be 4 digits' });
+  const r = s && db.resets.find(x => x.studentId === s.id && x.code && x.expires > Date.now() && (x.tries || 0) < 5);
+  if (!r) return bad();
+  r.tries = (r.tries || 0) + 1;
+  if (!same(hash(String(req.body.code), r.salt), r.code)) { save(); return bad(); }
+  if (weakPin(pin, s.phone)) return res.status(400).json({ error: 'PIN is too easy to guess. Choose a harder one.' });
+  s.salt = uid(); s.pinHash = hash(pin, s.salt); s.token = uid() + uid(); s.fails = 0; s.lockUntil = 0;
+  db.resets = db.resets.filter(x => x.id !== r.id); save();
+  res.json({ token: s.token, user: pub(s) });
+});
+app.post('/api/change-pin', auth, limit('chg', 10, 3600000), (req, res) => {
+  const pin = String(req.body.pin || '');
+  if (!same(hash(String(req.body.oldPin), req.s.salt), req.s.pinHash)) return res.status(400).json({ error: 'Current PIN is wrong' });
+  if (!/^\d{4}$/.test(pin) || weakPin(pin, req.s.phone)) return res.status(400).json({ error: 'Choose a harder 4-digit PIN' });
+  req.s.salt = uid(); req.s.pinHash = hash(pin, req.s.salt); req.s.token = uid() + uid(); save();
+  res.json({ token: req.s.token });
+});
 app.get('/api/me', auth, (req, res) => res.json({ user: pub(req.s) }));
 // Owner WhatsApp number is only given to logged-in students on an active Elite plan (never in the public page).
 app.get('/api/owner-contact', auth, (req, res) => {
@@ -130,7 +203,7 @@ app.get('/api/progress', auth, (req, res) => res.json({ days: req.s.watch, goalM
 app.get('/api/content', auth, (req, res) => {
   if (!active(req.s)) return res.json({ recorded: [], live: [] });
   const canLive = ['freetrial', 'trial', 'pro', 'elite'].includes(req.s.plan);
-  res.json({ recorded: db.recorded, live: canLive ? db.live : [] });
+  res.json({ recorded: forStudent(db.recorded, req.s), live: canLive ? forStudent(db.live, req.s) : [] });
 });
 
 
@@ -230,24 +303,52 @@ app.post('/api/admin/payments/:id/approve', admin, (req, res) => {
   save(); res.json({ ok: true });
 });
 app.post('/api/admin/content', admin, (req, res) => {
-  const { kind, item } = req.body;
+  const { kind, item = {} } = req.body;
   if (!['recorded', 'live'].includes(kind)) return res.status(400).json({ error: 'Bad kind' });
-  db[kind].push({ id: uid(), ...item }); save(); res.json({ ok: true });
+  if (!GRADES.includes(String(item.grade))) return res.status(400).json({ error: 'Select a class first' });
+  const str = (v, n) => String(v || '').slice(0, n);
+  const out = { id: uid(), grade: String(item.grade), title: str(item.title, 120), subject: str(item.subject, 60), at: Date.now() };
+  if (!out.title) return res.status(400).json({ error: 'Title needed' });
+  if (kind === 'recorded') out.url = str(item.url, 300); else { out.time = str(item.time, 60); out.room = str(item.room, 300); }
+  db[kind].push(out); save(); res.json({ ok: true });
+});
+app.get('/api/admin/content', admin, (_, res) => res.json({ recorded: db.recorded, live: db.live }));
+app.delete('/api/admin/content/:kind/:id', admin, (req, res) => {
+  if (!['recorded', 'live'].includes(req.params.kind)) return res.status(400).json({ error: 'Bad kind' });
+  const n = db[req.params.kind].length;
+  db[req.params.kind] = db[req.params.kind].filter(x => x.id !== req.params.id);
+  if (db[req.params.kind].length === n) return res.status(404).json({ error: 'Not found' });
+  save(); res.json({ ok: true });
+});
+app.get('/api/admin/resets', admin, (_, res) => res.json({ resets: db.resets.map(r => ({ id: r.id, name: r.name, phone: r.phone, parentPhone: r.parentPhone, at: r.at, issued: !!r.code })) }));
+app.post('/api/admin/resets/:id/code', admin, (req, res) => {
+  const r = db.resets.find(x => x.id === req.params.id);
+  if (!r) return res.status(404).json({ error: 'Not found' });
+  const code = String(crypto.randomInt(100000, 1000000));
+  r.salt = uid(); r.code = hash(code, r.salt); r.expires = Date.now() + 30 * 60000; r.tries = 0; save();
+  res.json({ code, parentPhone: r.parentPhone, name: r.name }); // shown once to the owner only
+});
+app.delete('/api/admin/resets/:id', admin, (req, res) => { db.resets = db.resets.filter(x => x.id !== req.params.id); save(); res.json({ ok: true }); });
+app.post('/api/admin/students/:id/class', admin, (req, res) => {
+  const s = db.students[req.params.id], g = String(req.body.grade);
+  if (!s || !GRADES.includes(g)) return res.status(400).json({ error: 'Bad request' });
+  s.grade = g; s.stream = g === '12' ? 'PCB' : null; s.cls = s.stream ? 'Class 12 PCB' : 'Class ' + g; save(); res.json({ ok: true });
 });
 app.post('/api/admin/run-daily', admin, async (_, res) => res.json({ sent: await dailyCheck() }));
 app.post('/api/admin/run-monthly', admin, async (_, res) => res.json({ sent: await monthlyReports() }));
 
 /* ---------- MCQ tests made by the owner (no AI cost) ---------- */
 app.post('/api/admin/tests', admin, (req, res) => {
-  const { title, subject, questions, grand } = req.body;
+  const { title, subject, questions, grand } = req.body, grade = String(req.body.grade || '');
+  if (!GRADES.includes(grade)) return res.status(400).json({ error: 'Select a class first' });
   if (!title || !Array.isArray(questions) || !questions.length || questions.length > 200) return res.status(400).json({ error: 'Invalid test' });
   const ok = questions.every(q => q.q && Array.isArray(q.options) && q.options.length === 4 && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < 4);
   if (!ok) return res.status(400).json({ error: 'Each question needs 4 options and a correct answer' });
-  db.tests.push({ id: uid(), title: String(title).slice(0, 100), subject: String(subject || '').slice(0, 60), at: Date.now(), grand: !!grand,
+  db.tests.push({ id: uid(), title: String(title).slice(0, 100), subject: String(subject || '').slice(0, 60), at: Date.now(), grand: !!grand, grade,
     questions: questions.map(q => ({ q: String(q.q).slice(0, 500), options: q.options.map(o => String(o).slice(0, 200)), answer: q.answer })) });
   save(); res.json({ ok: true });
 });
-app.get('/api/admin/tests', admin, (_, res) => res.json({ tests: db.tests.map(t => ({ id: t.id, title: t.title, subject: t.subject, count: t.questions.length, grand: !!t.grand })) }));
+app.get('/api/admin/tests', admin, (_, res) => res.json({ tests: db.tests.map(t => ({ id: t.id, title: t.title, subject: t.subject, count: t.questions.length, grand: !!t.grand, grade: t.grade || null })) }));
 app.delete('/api/admin/tests/:id', admin, (req, res) => {
   const n = db.tests.length;
   db.tests = db.tests.filter(t => t.id !== req.params.id);
@@ -266,7 +367,7 @@ app.post('/api/admin/students/:id/grant', admin, (req, res) => {
 app.get('/api/admin/results', admin, (_, res) => res.json({ results: db.results }));
 app.get('/api/tests', auth, (req, res) => {
   if (!active(req.s)) return res.status(402).json({ error: 'Plan required' });
-  res.json({ tests: db.tests.map(t => {
+  res.json({ tests: forStudent(db.tests, req.s).map(t => {
     const mine = db.results.find(r => r.testId === t.id && r.studentId === req.s.id) || null;
     let done = null;
     if (mine) {
@@ -278,13 +379,13 @@ app.get('/api/tests', auth, (req, res) => {
 });
 app.get('/api/tests/:id', auth, (req, res) => {
   if (!active(req.s)) return res.status(402).json({ error: 'Plan required' });
-  const t = db.tests.find(x => x.id === req.params.id);
+  const t = forStudent(db.tests, req.s).find(x => x.id === req.params.id);
   if (!t) return res.status(404).json({ error: 'Test not found' });
   res.json({ test: { id: t.id, title: t.title, questions: t.questions.map(q => ({ q: q.q, options: q.options })) } });
 });
 app.post('/api/tests/:id/submit', auth, (req, res) => {
   if (!active(req.s)) return res.status(402).json({ error: 'Plan required' });
-  const t = db.tests.find(x => x.id === req.params.id);
+  const t = forStudent(db.tests, req.s).find(x => x.id === req.params.id);
   if (!t) return res.status(404).json({ error: 'Test not found' });
   if (db.results.some(r => r.testId === t.id && r.studentId === req.s.id)) return res.status(400).json({ error: 'You already submitted this test' });
   const ans = Array.isArray(req.body.answers) ? req.body.answers : [];
@@ -352,8 +453,8 @@ cron.schedule('0 9 1 * *', monthlyReports, { timezone: 'Asia/Kolkata' }); // 1st
 
 // For free hosting that sleeps: ping these URLs from a free scheduler (cron-job.org).
 // They also wake the server. Duplicate sends are prevented.
-app.get('/api/cron/daily', async (req, res) => req.query.key === CRON_KEY ? res.json({ sent: (await dailyCheck()).length }) : res.status(403).end());
-app.get('/api/cron/monthly', async (req, res) => req.query.key === CRON_KEY ? res.json({ sent: (await monthlyReports()).length }) : res.status(403).end());
+app.get('/api/cron/daily', async (req, res) => same(req.query.key || '', CRON_KEY) ? res.json({ sent: (await dailyCheck()).length }) : res.status(403).end());
+app.get('/api/cron/monthly', async (req, res) => same(req.query.key || '', CRON_KEY) ? res.json({ sent: (await monthlyReports()).length }) : res.status(403).end());
 
 loadDb().then(() => app.listen(PORT, () => console.log(`Aurion EdTech running on http://localhost:${PORT}`)))
   .catch(e => { console.error(e.message); process.exit(1); });
