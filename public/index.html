@@ -69,6 +69,30 @@ iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#000}
 .rep{background:linear-gradient(160deg,#141b34,#10173a);border:1px solid #2c386b;border-radius:var(--r);padding:18px;margin:12px 0}
 .rep table{width:100%;border-collapse:collapse}.rep td{padding:7px 0;border-bottom:1px solid #222c52;font-size:14px}.rep td:last-child{text-align:right;font-weight:700}
 @media print{header,nav,.timer,.noprint,.dtabs,.msw button,.toast{display:none!important}body{background:#fff!important;color:#000!important;padding:0}.rep,.card{background:#fff!important;color:#000!important;border:1px solid #bbb!important}.rep td{border-color:#ddd}.mut{color:#444!important}}
+#intro{position:fixed;inset:0;z-index:1000;background:#02030a;overflow:hidden;transition:opacity .7s ease,transform .7s ease;cursor:pointer}
+#intro.out{opacity:0;transform:scale(1.06);pointer-events:none}
+#intro canvas{position:absolute;inset:0}
+#intro .stage{position:absolute;inset:0;--cy:42vh}
+#intro .ilogo{position:absolute;left:0;right:0;top:calc(var(--cy) - 56px);display:flex;justify-content:center;opacity:0;transform:scale(3.2);filter:blur(14px) brightness(2)}
+#intro.go .ilogo{animation:ilogo 1.1s cubic-bezier(.2,.9,.2,1) .05s forwards}
+@keyframes ilogo{to{opacity:1;transform:scale(1);filter:blur(0) brightness(1)}}
+#intro .ititle{position:absolute;left:0;right:0;top:calc(var(--cy) + 82px);text-align:center;font-weight:900;font-size:clamp(38px,11vw,88px);line-height:1;letter-spacing:.9em;padding-left:.9em;opacity:0;background:linear-gradient(100deg,#b8860b 0%,#fff 30%,#ffd98a 50%,#fff 70%,#b8860b 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 18px rgba(245,185,66,.5))}
+#intro.go .ititle{animation:itit 1.5s cubic-bezier(.2,.8,.2,1) .7s forwards,ishine 2.2s linear 1.2s infinite}
+@keyframes itit{from{opacity:0;letter-spacing:.9em;padding-left:.9em}to{opacity:1;letter-spacing:.2em;padding-left:.2em}}
+@keyframes ishine{to{background-position:-250% 0}}
+#intro .isub{position:absolute;left:0;right:0;top:calc(var(--cy) + 82px + clamp(48px,13vw,100px));text-align:center;font-weight:800;font-size:clamp(11px,3.2vw,18px);letter-spacing:.7em;padding-left:.7em;color:#f5b942;opacity:0}
+#intro.go .isub{animation:ifade 1s ease 1.7s forwards}
+#intro .itag{position:absolute;left:0;right:0;top:calc(var(--cy) + 82px + clamp(48px,13vw,100px) + 34px);text-align:center;font-size:clamp(12px,3.4vw,17px);color:#cfd8ff;letter-spacing:.08em;opacity:0}
+#intro.go .itag{animation:ifade 1s ease 2.3s forwards}
+@keyframes ifade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#intro .flare{position:absolute;left:0;right:0;top:var(--cy);height:2px;background:linear-gradient(90deg,transparent,rgba(160,190,255,0) 10%,rgba(255,255,255,.95) 50%,rgba(160,190,255,0) 90%,transparent);box-shadow:0 0 24px 6px rgba(120,160,255,.45);transform:scaleX(0);opacity:0}
+#intro.go .flare{animation:iflare 1.4s ease-out .02s forwards}
+@keyframes iflare{0%{transform:scaleX(0);opacity:1}35%{transform:scaleX(1);opacity:1}100%{transform:scaleX(1.15);opacity:0}}
+#intro .ibar{position:absolute;left:0;right:0;height:0;background:#000;transition:height .9s cubic-bezier(.2,.8,.2,1);z-index:2}#intro .ibar.t{top:0}#intro .ibar.b{bottom:0}
+#intro.bars .ibar{height:10vh}
+#intro .icred{position:absolute;left:0;right:0;bottom:calc(10vh + 12px);text-align:center;font-size:11px;color:#7f8bb5;opacity:0;z-index:3}
+#intro.go .icred{animation:ifade 1s ease 2.8s forwards}
+#intro .iskip{position:absolute;top:12px;right:14px;z-index:5;background:rgba(255,255,255,.12);color:#fff;border:0;border-radius:99px;padding:7px 14px;font-size:12px;cursor:pointer;backdrop-filter:blur(6px)}
 .toast{position:fixed;top:70px;left:50%;transform:translateX(-50%);background:var(--gold);color:#1a1300;padding:10px 16px;border-radius:12px;font-weight:700;z-index:20;max-width:90%}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;border-bottom:1px solid #222c52;text-align:left}
 </style>
@@ -105,6 +129,15 @@ function toast(m){const t=document.createElement('div');t.className='toast';t.te
 function liveYt(r){return /youtu/.test(String(r))?ytId(r):null}
 function ytId(u){const m=String(u).match(/(?:v=|youtu\.be\/|embed\/)([\w-]{11})/);return m?m[1]:(/^[\w-]{11}$/.test(u)?u:null)}
 
+/* ================= classes ================= */
+const GRADES=['6','7','8','9','10','11','12'],OPEN_G=['6','7','8','9','10','12'];
+const gname=g=>g==='12'?'Class 12 • PCB':'Class '+g;
+const gradeOf=u=>u&&(u.grade||((String(u.cls||'').match(/\b(1[0-2]|[6-9])\b/)||[])[1])||null);
+const forU=(items,u)=>(items||[]).filter(x=>!x.grade||x.grade===gradeOf(u));
+const WEAK=['0000','1111','2222','3333','4444','5555','6666','7777','8888','9999','1234','4321','1212','2580','0123','1004'];
+const weakPin=(p,ph)=>WEAK.includes(p)||String(ph).endsWith(p);
+const rnd6=()=>String(Math.floor(100000+Math.random()*900000));
+
 /* ================= data layer: server mode or demo mode ================= */
 const D={mode:'demo',token:null,
   async init(){try{const r=await fetch('/api/health');if(r.ok&&(await r.json()).ok)this.mode='server'}catch{this.mode='demo'}},
@@ -116,6 +149,9 @@ const D={mode:'demo',token:null,
   async register(u){
     if(this.mode==='server'){const j=await this.srv('/register','POST',u);this.token=j.token;return j.user}
     const d=this.db();if(d.students.find(s=>s.phone===u.phone))throw new Error('Phone already registered');
+    if(!GRADES.includes(u.grade))throw new Error('Please select your class');if(u.grade==='11')throw new Error('Class 11 is coming soon (awaiting). Enrolment is not open yet.');
+    if(weakPin(u.pin,u.phone))throw new Error('PIN is too easy to guess (like 1234 or 0000). Choose a harder 4-digit PIN.');
+    u={...u,cls:u.grade==='12'?'Class 12 PCB':'Class '+u.grade,stream:u.grade==='12'?'PCB':null};
     const g=d.students.filter(x=>x.parentPhone===u.parentPhone&&x.trialUsed).length<2;const s={id:uid(),...u,plan:g?'freetrial':null,paidUntil:g?Date.now()+7*864e5:0,trialUsed:g,watch:{},joined:Date.now()};d.students.push(s);this.save(d);return s},
   async login(phone,pin){
     if(this.mode==='server'){const j=await this.srv('/login','POST',{phone,pin});this.token=j.token;return j.user}
@@ -127,7 +163,7 @@ const D={mode:'demo',token:null,
   async progress(u){
     if(this.mode==='server')return this.srv('/progress');
     const s=this.db().students.find(x=>x.id===u.id);return{days:s.watch,goalMin:CFG.goalMin}},
-  async content(){if(this.mode==='server')return this.srv('/content');const d=this.db();return{recorded:d.recorded,live:d.live}},
+  async content(u){if(this.mode==='server')return this.srv('/content');const d=this.db();return{recorded:forU(d.recorded,u),live:forU(d.live,u)}},
   async genQ(p){
     if(this.mode==='server')return this.srv('/generate-questions','POST',p);
     const out=[];const n=+p.count||5;
@@ -144,7 +180,7 @@ const D={mode:'demo',token:null,
   async tests(u){
     if(this.mode==='server')return(await this.srv('/tests')).tests;
     const d=this.db();d.results=d.results||[];
-    return(d.tests||[]).map(t=>{const m=d.results.find(r=>r.testId===t.id&&r.studentId===u.id)||null;let done=null;
+    return forU(d.tests||[],u).map(t=>{const m=d.results.find(r=>r.testId===t.id&&r.studentId===u.id)||null;let done=null;
       if(m){done={score:m.score,total:m.total,correct:m.correct,wrong:m.wrong,skipped:m.skipped,at:m.at};if(t.grand){const all=d.results.filter(r=>r.testId===t.id);done.rank=1+all.filter(r=>r.score>m.score).length;done.of=all.length}}
       return{id:t.id,title:t.title,subject:t.subject,count:t.questions.length,grand:!!t.grand,at:t.at,done}})},
   async testQs(u,id){
@@ -157,6 +193,21 @@ const D={mode:'demo',token:null,
     const total=t.questions.length,score=t.questions.filter((q,i)=>answers[i]===q.answer).length,skipped=t.questions.filter((q,i)=>!(Number.isInteger(answers[i])&&answers[i]>=0&&answers[i]<4)).length,wrong=total-score-skipped;
     d.results.push({id:uid(),testId:id,testTitle:t.title,studentId:u.id,name:u.name,parentPhone:u.parentPhone,score,total,correct:score,wrong,skipped,at:Date.now()});this.save(d);
     return{score,total,correct:score,wrong,skipped,answers:t.questions.map(q=>q.answer)}},
+  async forgot(phone,parentPhone){
+    if(this.mode==='server')return this.srv('/forgot','POST',{phone,parentPhone});
+    const d=this.db();d.resets=d.resets||[];const s=d.students.find(x=>x.phone===phone&&x.parentPhone===parentPhone);
+    if(s&&!d.resets.some(r=>r.studentId===s.id&&!r.code)){d.resets.push({id:uid(),studentId:s.id,name:s.name,phone:s.phone,parentPhone:s.parentPhone,at:Date.now(),code:null});this.save(d)}return{ok:true}},
+  async resetPin(phone,code,pin){
+    if(this.mode==='server'){const j=await this.srv('/reset-pin','POST',{phone,code,pin});this.token=j.token;return j.user}
+    const d=this.db(),s=d.students.find(x=>x.phone===phone),r=s&&(d.resets||[]).find(x=>x.studentId===s.id&&x.code&&x.expires>Date.now()&&(x.tries||0)<5);
+    if(!r)throw new Error('Code is wrong or expired. Ask the owner for a new code.');r.tries=(r.tries||0)+1;
+    if(r.code!==String(code)){this.save(d);throw new Error('Code is wrong or expired. Ask the owner for a new code.')}
+    if(!/^\d{4}$/.test(pin)||weakPin(pin,phone))throw new Error('Choose a harder 4-digit PIN');
+    s.pin=pin;d.resets=d.resets.filter(x=>x.id!==r.id);this.save(d);return s},
+  async changePin(u,oldPin,pin){
+    if(this.mode==='server'){const j=await this.srv('/change-pin','POST',{oldPin,pin});this.token=j.token;return}
+    const d=this.db(),s=d.students.find(x=>x.id===u.id);if(s.pin!==oldPin)throw new Error('Current PIN is wrong');
+    if(!/^\d{4}$/.test(pin)||weakPin(pin,s.phone))throw new Error('Choose a harder 4-digit PIN');s.pin=pin;this.save(d)},
   async contact(v){
     if(this.mode==='server')return this.srv('/contact','POST',v);
     const d=this.db();d.contacts=d.contacts||[];d.contacts.push({id:uid(),...v,at:Date.now()});this.save(d)},
@@ -179,8 +230,14 @@ const D={mode:'demo',token:null,
         let tot=0,met=0,days=0;Object.entries(s.watch).forEach(([d,sec])=>{if(d.startsWith(ym)){tot+=sec;days++;if(sec>=CFG.goalMin*60)met++}});
         return days?[{name:s.name,parentPhone:s.parentPhone,msg:`${CFG.brand} monthly report (${ym}) for ${s.name}: studied ${days} days, ${(tot/3600).toFixed(1)} hrs total, daily goal met on ${met} days.`}]:[]})},
     async addTest(t){if(D.mode==='server')return D.srv('/admin/tests','POST',t,this.h());const d=D.db();d.tests=d.tests||[];d.tests.push({id:uid(),...t,at:Date.now()});D.save(d)},
-    async tests(){if(D.mode==='server')return(await D.srv('/admin/tests','GET',null,this.h())).tests;return(D.db().tests||[]).map(t=>({id:t.id,title:t.title,subject:t.subject,count:t.questions.length,grand:!!t.grand}))},
+    async tests(){if(D.mode==='server')return(await D.srv('/admin/tests','GET',null,this.h())).tests;return(D.db().tests||[]).map(t=>({id:t.id,title:t.title,subject:t.subject,count:t.questions.length,grand:!!t.grand,grade:t.grade||null}))},
     async delTest(id){if(D.mode==='server')return D.srv('/admin/tests/'+id,'DELETE',null,this.h());const d=D.db();d.tests=(d.tests||[]).filter(t=>t.id!==id);d.results=(d.results||[]).filter(r=>r.testId!==id);D.save(d)},
+    async content(){if(D.mode==='server')return D.srv('/admin/content','GET',null,this.h());const d=D.db();return{recorded:d.recorded,live:d.live}},
+    async delContent(kind,id){if(D.mode==='server')return D.srv('/admin/content/'+kind+'/'+id,'DELETE',null,this.h());const d=D.db();d[kind]=d[kind].filter(x=>x.id!==id);D.save(d)},
+    async resets(){if(D.mode==='server')return(await D.srv('/admin/resets','GET',null,this.h())).resets;return(D.db().resets||[]).map(r=>({id:r.id,name:r.name,phone:r.phone,parentPhone:r.parentPhone,at:r.at,issued:!!r.code}))},
+    async issueCode(id){if(D.mode==='server')return D.srv('/admin/resets/'+id+'/code','POST',{},this.h());const d=D.db(),r=d.resets.find(x=>x.id===id),c=rnd6();r.code=c;r.expires=Date.now()+30*6e4;r.tries=0;D.save(d);return{code:c,parentPhone:r.parentPhone,name:r.name}},
+    async delReset(id){if(D.mode==='server')return D.srv('/admin/resets/'+id,'DELETE',null,this.h());const d=D.db();d.resets=(d.resets||[]).filter(x=>x.id!==id);D.save(d)},
+    async setClass(id,grade){if(D.mode==='server')return D.srv('/admin/students/'+id+'/class','POST',{grade},this.h());const d=D.db(),s=d.students.find(x=>x.id===id);s.grade=grade;s.cls=grade==='12'?'Class 12 PCB':'Class '+grade;D.save(d)},
     async grant(id){
       if(D.mode==='server')return D.srv('/admin/students/'+id+'/grant','POST',{},this.h());
       const d=D.db(),s=d.students.find(x=>x.id===id);if(!(s.paidUntil>Date.now()))s.plan='freetrial';s.paidUntil=Math.max(Date.now(),s.paidUntil)+7*864e5;s.trialUsed=true;D.save(d)},
@@ -243,6 +300,8 @@ function viewHome(){return`
 <div class="row" style="margin-top:16px"><button class="btn" data-act="go" data-v="auth">Start 7-day free trial</button><button class="btn alt" data-act="go" data-v="contact">Message the owner</button></div>${installBox()}</div>
 <div class="grid">
 ${[['🧪','MCQ Tests','Subject tests with instant score and result sent to parents.'],['⏱️','Daily Watch-Time Goal','Tracks study time. Missed the goal? Parents are informed on WhatsApp.'],['📊','Monthly Reports','Daily progress and a monthly report for parents.'],['🔴','Live + Recorded Classes','Join live or learn anytime from recordings.'],['🎓','Personal Mentorship','1:1 guidance directly from the owner.'],['💳','Easy UPI Payment','Pay by UPI, activate within minutes.']].map(x=>`<div class="card"><div style="font-size:28px">${x[0]}</div><h3>${x[1]}</h3><p class="mut">${x[2]}</p></div>`).join('')}</div>
+<h2 style="margin-top:24px">Choose your class</h2><p class="mut">Every class has its own recorded lectures, live classes and tests, so you only see what is for you.</p>
+<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))">${GRADES.map(g=>{const open=OPEN_G.includes(g);return`<div class="card" style="text-align:center;${open?'':'opacity:.65'}"><div style="font-size:26px;font-weight:800;color:var(--gold)">${g}</div><div class="mut">Class ${g}${g==='12'?' • PCB':''}</div>${open?`<span class="tag">Enrol open</span>`:`<span class="tag" style="background:#3a2f12;color:#f5b942">Awaiting</span>`}</div>`}).join('')}</div>
 <h2 style="margin-top:24px">Plans</h2><p class="mut">New students get the first 7 days free.</p><div class="grid">${planCards()}</div>
 <p class="mut" style="margin-top:20px;text-align:center">${D.mode==='demo'?'Demo mode (data stays in this browser). ':''}<a href="#" data-act="go" data-v="admin">Owner login</a></p>`}
 function planCards(){return CFG.plans.map(p=>`<div class="card"><h3>${p.name}</h3><div class="price">₹${p.price}<span class="mut">${p.days<30?'/ '+p.days+' days':'/month'}</span></div><p class="mut">${p.desc}</p></div>`).join('')}
@@ -253,14 +312,23 @@ function viewContact(){return`
 <label>Your mobile number</label><input name="phone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required>
 <label>Message</label><textarea name="message" rows="4" maxlength="500" required></textarea>
 <button class="btn" style="width:100%">Send message</button></form></div>`}
-function viewAuth(){const reg=S.authReg;return`
-<div class="card" style="max-width:420px;margin:20px auto"><h2>${reg?'Create student account':'Student login'}</h2>
+function viewAuth(){const m=S.authMode||(S.authReg?'reg':'login');
+  const pin=(l)=>`<label>${l}</label><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>`;
+  let body='';
+  if(m==='forgot')body=`<h2>Forgot PIN?</h2><p class="mut">Enter your number and your parent's number. The owner will verify and send a one-time code to your parent on WhatsApp.</p>
+<form data-form="forgot"><label>Student mobile number</label><input name="phone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required><label>Parent's mobile number (given at signup)</label><input name="parentPhone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required><button class="btn" style="width:100%">Request reset code</button></form>
+<p class="mut" style="margin-top:12px;text-align:center"><a href="#" data-act="amode" data-m="reset">I already have a code</a> • <a href="#" data-act="amode" data-m="login">Back to login</a></p>`;
+  else if(m==='reset')body=`<h2>Set a new PIN</h2><p class="mut">Enter the 6-digit code the owner sent to your parent. It works for 30 minutes.</p>
+<form data-form="reset"><label>Student mobile number</label><input name="phone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required><label>6-digit code</label><input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required>${pin('New 4-digit PIN')}<button class="btn" style="width:100%">Save new PIN</button></form>
+<p class="mut" style="margin-top:12px;text-align:center"><a href="#" data-act="amode" data-m="login">Back to login</a></p>`;
+  else{const reg=m==='reg';body=`<h2>${reg?'Create student account':'Student login'}</h2>
 <form data-form="${reg?'register':'login'}">
-${reg?`<label>Student name</label><input name="name" required><label>Class / Course</label><input name="cls" placeholder="e.g. Class 10, NEET, JEE" required><label>Parent's mobile number (alerts go here)</label><input name="parentPhone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required>`:''}
+${reg?`<label>Student name</label><input name="name" required maxlength="60"><label>Class</label><select name="grade" required><option value="">Select your class</option>${GRADES.map(g=>`<option value="${g}" ${g==='11'?'disabled':''}>${g==='11'?'Class 11 • Awaiting (coming soon)':g==='12'?'Class 12 • PCB only':'Class '+g}</option>`).join('')}</select><label>Parent's mobile number (alerts go here)</label><input name="parentPhone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required>`:''}
 <label>Student mobile number</label><input name="phone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required>
-<label>4-digit PIN</label><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required>
+${pin(reg?'Choose a 4-digit PIN (not 1234 / 0000)':'4-digit PIN')}
 <button class="btn" style="width:100%">${reg?'Create account':'Login'}</button></form>
-<p class="mut" style="margin-top:12px;text-align:center"><a href="#" data-act="toggleReg">${reg?'Have an account? Login':'New here? Create account'}</a></p></div>`}
+<p class="mut" style="margin-top:12px;text-align:center">${reg?'':`<a href="#" data-act="amode" data-m="forgot">Forgot PIN?</a> • `}<a href="#" data-act="amode" data-m="${reg?'login':'reg'}">${reg?'Have an account? Login':'New here? Create account'}</a></p>`}
+  return`<div class="card" style="max-width:420px;margin:20px auto">${body}</div>`}
 const ymOf=d=>new Date(d).toLocaleDateString('en-CA').slice(0,7);
 const monthName=ym=>new Date(+ym.slice(0,4),+ym.slice(5,7)-1,1).toLocaleDateString('en-IN',{month:'long',year:'numeric'});
 const pctOf=(a,b)=>b?Math.round(a/b*100):0;
@@ -333,12 +401,12 @@ ${m.subjAvg.length?`<div style="margin-top:10px">${m.subjAvg.map(s=>`<div class=
 function locked(msg){return`<div class="card"><h3>🔒 ${msg}</h3><button class="btn" data-act="go" data-v="pay">Unlock</button></div>`}
 function viewLearn(){const u=S.user;if(!active(u))return locked('Recorded classes need an active plan');
   const list=S.content.recorded,cur=S.watching;
-  return`<h2>Recorded classes</h2>${timerBar()}
+  return`<h2>Recorded classes <span class="tag">${esc(gname(gradeOf(u)||''))}</span></h2>${timerBar()}
 ${cur?`<div class="card"><div class="vwrap"><div id="yt"></div>${wmark()}</div><h3 style="margin-top:8px">${esc(cur.title)}</h3></div>`:''}
 ${list.length?list.map(c=>`<div class="card row" style="justify-content:space-between"><div><h3>${esc(c.title)}</h3><span class="tag">${esc(c.subject||'')}</span></div><button class="btn sm" data-act="play" data-id="${c.id}">Play</button></div>`).join(''):`<div class="card mut">No lectures yet. Owner can add YouTube lectures from the Owner panel.</div>`}`}
 function viewLive(){const u=S.user;if(!canLive(u))return locked('Live classes are in Pro & Elite plans');
   const list=S.content.live;
-  return`<h2>Live classes</h2>${timerBar()}
+  return`<h2>Live classes <span class="tag">${esc(gname(gradeOf(u)||''))}</span></h2>${timerBar()}
 ${S.liveRoom?`<div class="card">${liveYt(S.liveRoom)?`<div class="vwrap"><iframe allow="autoplay;encrypted-media" src="https://www.youtube.com/embed/${liveYt(S.liveRoom)}?autoplay=1&rel=0&fs=0&modestbranding=1"></iframe>${wmark()}</div>`:`<iframe allow="camera;microphone;fullscreen;display-capture" src="https://meet.jit.si/${encodeURIComponent(S.liveRoom)}#userInfo.displayName=%22${encodeURIComponent(u.name)}%22"></iframe>`}<button class="btn alt sm" style="margin-top:8px" data-act="leaveLive">Leave class</button></div>`:''}
 ${list.length?list.map(c=>`<div class="card row" style="justify-content:space-between"><div><h3>${esc(c.title)}</h3><span class="mut">${esc(c.time||'')}</span></div><button class="btn sm" data-act="joinLive" data-room="${esc(c.room)}">Join</button></div>`).join(''):`<div class="card mut">No live classes scheduled yet.</div>`}`}
 function viewAI(){const u=S.user;if(!active(u))return locked('AI practice needs an active plan');
@@ -375,7 +443,7 @@ function viewTests(){const u=S.user;if(!active(u))return locked('Tests need an a
 <div class="dtabs">${[['all','All ('+r.total+')'],['w','❌ '+w],['s','⬜ '+k],['c','✅ '+c]].map(([x,l])=>`<button class="${f===x?'on':''}" data-act="rfilter" data-f="${x}">${l}</button>`).join('')}</div>
 ${shown.map(({q,i,s})=>`<div class="q"><b>${s==='c'?'✅':s==='w'?'❌':'⬜'} ${i+1}. ${esc(q.q)}</b>${s==='s'?'<div class="mut" style="margin:4px 0">Not attempted. The correct answer is highlighted.</div>':''}${q.options.map((o,j)=>`<div class="opt ${j===r.answers[i]?'right':(j===S.testAns[i]?'wrong':'')}">${esc(o)}${j===r.answers[i]?' ✓':''}${j===S.testAns[i]&&j!==r.answers[i]?' (your answer)':''}</div>`).join('')}</div>`).join('')||'<div class="card mut">Nothing here.</div>'}`}
   if(S.test){const t=S.test;return`<h2>${esc(t.title)}</h2>${t.questions.map((q,i)=>`<div class="q"><b>${i+1}. ${esc(q.q)}</b>${q.options.map((o,j)=>`<button class="opt ${S.testAns[i]===j?'sel':''}" data-act="pick" data-i="${i}" data-j="${j}">${esc(o)}</button>`).join('')}</div>`).join('')}<button class="btn" style="width:100%" data-act="submitTest">Submit test (${Object.keys(S.testAns).length}/${t.questions.length} answered)</button>`}
-  return`<h2>Tests</h2>${S.tests.length?S.tests.map(t=>`<div class="card row" style="justify-content:space-between"><div><h3>${t.grand?'🏆 ':''}${esc(t.title)}</h3>${t.grand?'<span class="tag" style="background:var(--gold);color:#1a1300">Monthly Grand Test</span> ':''}<span class="tag">${esc(t.subject||'')}</span> <span class="mut">${t.count} questions</span></div>${t.done?`<span class="tag">Score ${t.done.score}/${t.done.total}${t.done.wrong==null?'':` • ✅${t.done.correct} ❌${t.done.wrong} ⬜${t.done.skipped}`}${t.done.rank?` • Rank ${t.done.rank}/${t.done.of}`:''}</span>`:`<button class="btn sm" data-act="startTest" data-id="${t.id}">Start</button>`}</div>`).join(''):'<div class="card mut">No tests yet.</div>'}`}
+  return`<h2>Tests <span class="tag">${esc(gname(gradeOf(u)||''))}</span></h2>${S.tests.length?S.tests.map(t=>`<div class="card row" style="justify-content:space-between"><div><h3>${t.grand?'🏆 ':''}${esc(t.title)}</h3>${t.grand?'<span class="tag" style="background:var(--gold);color:#1a1300">Monthly Grand Test</span> ':''}<span class="tag">${esc(t.subject||'')}</span> <span class="mut">${t.count} questions</span></div>${t.done?`<span class="tag">Score ${t.done.score}/${t.done.total}${t.done.wrong==null?'':` • ✅${t.done.correct} ❌${t.done.wrong} ⬜${t.done.skipped}`}${t.done.rank?` • Rank ${t.done.rank}/${t.done.of}`:''}</span>`:`<button class="btn sm" data-act="startTest" data-id="${t.id}">Start</button>`}</div>`).join(''):'<div class="card mut">No tests yet.</div>'}`}
 function viewMentor(){const u=S.user;
   return`<h2>Personal mentorship</h2><div class="card"><p class="mut">Get 1:1 guidance directly from the owner: study plans, doubt-solving, career advice.</p>
 ${canMentor(u)?`<form data-form="mentor"><label>What do you need help with?</label><textarea name="msg" rows="3" required></textarea><div class="row"><button class="btn">Request session</button>${S.ownerWa?`<a class="btn alt" style="text-decoration:none" target="_blank" href="https://wa.me/${S.ownerWa}?text=${encodeURIComponent('Hi, I am '+u.name+' from Aurion EdTech. I need mentorship.')}">WhatsApp owner</a>`:''}</div></form>`:`<p>🔒 Included in the <b>Elite</b> plan.</p><button class="btn" data-act="go" data-v="pay">Upgrade</button>`}</div>`}
@@ -395,20 +463,35 @@ function viewParent(){const g=S.prog?.goalMin||CFG.goalMin,days=S.prog?.days||{}
 <div class="grid"><div class="card"><div class="mut">Monthly watch time</div><div class="price">${(st.tot/3600).toFixed(1)} hrs</div></div>
 <div class="card"><div class="mut">Goal met</div><div class="price">${st.met}/${st.dom} days</div></div>
 <div class="card"><div class="mut">Streak</div><div class="price">🔥 ${st.streak}</div></div></div>
-<div class="card"><h3>Auto alerts</h3><p class="mut">If today's watch time is below ${g} minutes, the parent is informed on WhatsApp by the academy. A full monthly report is shared at the start of each month.</p></div>`}
+<div class="card"><h3>Auto alerts</h3><p class="mut">If today's watch time is below ${g} minutes, the parent is informed on WhatsApp by the academy. A full monthly report is shared at the start of each month.</p></div>
+<div class="card"><h3>🔒 Change PIN</h3><form data-form="chpin"><label>Current PIN</label><input name="old" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required><label>New 4-digit PIN</label><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required><button class="btn">Change PIN</button></form></div>`}
+function classManager(a){const g=S.ocls||'10',cnt=x=>(a.content.recorded.filter(r=>r.grade===x).length+a.content.live.filter(r=>r.grade===x).length+a.tests.filter(t=>t.grade===x).length);
+  const rec=a.content.recorded.filter(x=>x.grade===g),liv=a.content.live.filter(x=>x.grade===g),tst=a.tests.filter(x=>x.grade===g);
+  const old=a.content.recorded.filter(x=>!x.grade).length+a.content.live.filter(x=>!x.grade).length+a.tests.filter(x=>!x.grade).length;
+  const row=(t,sub,act,kind,id)=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${t} <span class="mut">${sub}</span></span><button class="btn alt sm" data-act="${act}" data-kind="${kind}" data-id="${id}">Delete</button></div>`;
+  return`<div class="card"><h3>📚 Content manager</h3><p class="mut">Pick a class. Everything you add below goes only to students of that class.</p>
+<div class="dtabs">${GRADES.map(x=>`<button class="${g===x?'on':''}" data-act="ocls" data-g="${x}">${x==='12'?'12 PCB':x}${cnt(x)?' ('+cnt(x)+')':''}</button>`).join('')}</div>
+${g==='11'?'<p class="mut">Class 11 is shown as <b>Awaiting</b> to students. You can still prepare content for it.</p>':''}
+<h3 style="margin-top:14px">${esc(gname(g))}</h3>
+<details open><summary><b>➕ Add recorded lecture (YouTube)</b></summary><form data-form="addrec"><input name="title" placeholder="Title" required><input name="subject" placeholder="Subject"><input name="url" placeholder="YouTube link" required><button class="btn">Add to ${esc(gname(g))}</button></form></details>
+<details><summary><b>➕ Schedule live class</b></summary><form data-form="addlive"><input name="title" placeholder="Title" required><input name="time" placeholder="e.g. Mon 6 PM" required><input name="room" placeholder="YouTube Live link or Jitsi room name" required><button class="btn">Schedule for ${esc(gname(g))}</button></form></details>
+<details><summary><b>➕ Create MCQ test</b></summary><form data-form="addtest"><input name="title" placeholder="Test title" required><input name="subject" placeholder="Subject"><label style="display:flex;gap:8px;align-items:center;margin:4px 0 10px;color:var(--txt)"><input type="checkbox" name="grand" style="width:auto;margin:0"> Monthly Grand Test (full month syllabus)</label><textarea name="paper" rows="10" placeholder="Q: What is 2+2?&#10;A) 3&#10;B) 4&#10;C) 5&#10;D) 6&#10;Ans: B&#10;&#10;Q: Next question..." required></textarea><button class="btn">Upload test to ${esc(gname(g))}</button></form><p class="mut">Format: Q: question, options A) B) C) D), then Ans: letter. Blank line between questions.</p></details>
+<h3 style="margin-top:14px">In ${esc(gname(g))}</h3>
+<p class="mut" style="margin:6px 0 2px">Recorded (${rec.length})</p>${rec.map(x=>row(esc(x.title),esc(x.subject||''),'delcontent','recorded',x.id)).join('')||'<p class="mut">None</p>'}
+<p class="mut" style="margin:10px 0 2px">Live (${liv.length})</p>${liv.map(x=>row(esc(x.title),esc(x.time||''),'delcontent','live',x.id)).join('')||'<p class="mut">None</p>'}
+<p class="mut" style="margin:10px 0 2px">Tests (${tst.length})</p>${tst.map(t=>row((t.grand?'🏆 ':'')+esc(t.title),esc(t.subject||'')+' • '+t.count+' Q','deltest','test',t.id)).join('')||'<p class="mut">None</p>'}
+${old?`<p class="mut" style="margin-top:12px">⚠️ ${old} older item(s) have no class and show to every class. Delete them if not needed:</p>${a.content.recorded.filter(x=>!x.grade).map(x=>row(esc(x.title),'recorded','delcontent','recorded',x.id)).join('')}${a.content.live.filter(x=>!x.grade).map(x=>row(esc(x.title),'live','delcontent','live',x.id)).join('')}${a.tests.filter(x=>!x.grade).map(t=>row(esc(t.title),'test','deltest','test',t.id)).join('')}`:''}</div>`}
 function viewAdmin(){
   if(!S.adminKey)return`<div class="card" style="max-width:380px;margin:30px auto"><h2>Owner login</h2><form data-form="adminlogin"><label>Owner key</label><input name="key" type="password" required><button class="btn" style="width:100%">Enter</button></form></div>`;
-  const a=S.adminData||{students:[],payments:[],mentor:[],contacts:[]};a.contacts=a.contacts||[];a.results=a.results||[];a.tests=a.tests||[];
+  const a=S.adminData||{students:[],payments:[],mentor:[],contacts:[],content:{recorded:[],live:[]},resets:[]};a.content=a.content||{recorded:[],live:[]};a.contacts=a.contacts||[];a.results=a.results||[];a.tests=a.tests||[];
   return`<h2>Owner panel</h2>
+<div class="card"><h3>🔑 PIN reset requests</h3>${(a.resets||[]).map(r=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(r.name)} <span class="mut">(${esc(r.phone)}) • parent ${esc(r.parentPhone)}${r.issued?' • code sent':''}</span></span><span><button class="btn sm" data-act="issue" data-id="${r.id}">${r.issued?'New code':'Generate code'}</button> <button class="btn alt sm" data-act="delreset" data-id="${r.id}">✕</button></span></div>`).join('')||'<p class="mut">No requests</p>'}<div id="codeout"></div><p class="mut">Verify it is really the family (call/WhatsApp the parent number on file) before sending the code. The code works for 30 minutes.</p></div>
 <div class="card"><h3>Payments to verify</h3>${a.payments.filter(p=>p.status==='pending').map(p=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(p.name||p.studentId)} • ${esc(p.plan)} • ₹${p.amount} • UTR ${esc(p.utr)}</span><button class="btn sm" data-act="approve" data-id="${p.id}">Approve</button></div>`).join('')||'<p class="mut">None pending</p>'}
 <p class="mut">Check the UTR in your UPI app before approving.</p></div>
-<div class="card"><h3>Add recorded lecture (YouTube)</h3><form data-form="addrec"><input name="title" placeholder="Title" required><input name="subject" placeholder="Subject"><input name="url" placeholder="YouTube link" required><button class="btn">Add</button></form></div>
-<div class="card"><h3>Schedule live class</h3><form data-form="addlive"><input name="title" placeholder="Title" required><input name="time" placeholder="e.g. Mon 6 PM" required><input name="room" placeholder="YouTube Live link (best for 100+ students) or a Jitsi room name" required><button class="btn">Schedule</button></form></div>
+${classManager(a)}
 <div class="card"><h3>Parent alerts (WhatsApp)</h3><p class="mut">Tap a button to see parents to message. Each name opens WhatsApp with the message ready, so just press send.</p>
 <div class="row"><button class="btn" data-act="alerts" data-kind="daily">Today: goal not met</button><button class="btn alt" data-act="alerts" data-kind="monthly">Monthly reports</button></div><div id="alertout" style="margin-top:10px"></div></div>
-<div class="card"><h3>Students (${a.students.length})</h3><table><tr><th>Name</th><th>Class</th><th>Parent</th><th>Plan</th><th></th></tr>${a.students.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.cls)}</td><td>${esc(s.parentPhone)}</td><td>${esc(s.plan||'-')} <span class="mut">${s.paidUntil>Date.now()?'till '+new Date(s.paidUntil).toLocaleDateString():'inactive'}</span></td><td><button class="btn sm" data-act="grant" data-id="${s.id}">+7 days</button></td></tr>`).join('')}</table></div>
-<div class="card"><h3>Create MCQ test</h3><form data-form="addtest"><input name="title" placeholder="Test title" required><input name="subject" placeholder="Subject"><label style="display:flex;gap:8px;align-items:center;margin:4px 0 10px;color:var(--txt)"><input type="checkbox" name="grand" style="width:auto;margin:0"> Monthly Grand Test (full month syllabus)</label><textarea name="paper" rows="10" placeholder="Q: What is 2+2?&#10;A) 3&#10;B) 4&#10;C) 5&#10;D) 6&#10;Ans: B&#10;&#10;Q: Next question..." required></textarea><button class="btn">Upload test</button></form><p class="mut">Format: Q: question, then options A) B) C) D), then Ans: letter. Leave a blank line between questions.</p></div>
-<div class="card"><h3>Uploaded tests (${a.tests.length})</h3>${a.tests.map(t=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${t.grand?'🏆 ':''}${esc(t.title)} <span class="mut">${esc(t.subject||'')} • ${t.count} Q${t.grand?' • Grand test':''}</span></span><button class="btn sm" data-act="deltest" data-id="${t.id}">Delete</button></div>`).join('')||'<p class="mut">None</p>'}</div>
+<div class="card"><h3>Students (${a.students.length})</h3><table><tr><th>Name</th><th>Class</th><th>Parent</th><th>Plan</th><th></th></tr>${a.students.map(s=>`<tr><td>${esc(s.name)}</td><td><select data-chg="${s.id}" style="width:auto;padding:4px">${GRADES.map(g=>`<option value="${g}" ${gradeOf(s)===g?'selected':''}>${g}</option>`).join('')}</select></td><td>${esc(s.parentPhone)}</td><td>${esc(s.plan||'-')} <span class="mut">${s.paidUntil>Date.now()?'till '+new Date(s.paidUntil).toLocaleDateString():'inactive'}</span></td><td><button class="btn sm" data-act="grant" data-id="${s.id}">+7 days</button></td></tr>`).join('')}</table></div>
 <div class="card"><h3>Test results</h3>${a.results.slice().reverse().slice(0,50).map(r=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(r.name)}: ${esc(r.testTitle)} <b>${r.score}/${r.total}</b>${r.wrong==null?'':` <span class="mut">✅${r.correct} ❌${r.wrong} ⬜${r.skipped}</span>`}</span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(r.parentPhone)}?text=${encodeURIComponent(resultMsg(r.name,r.testTitle,r.score,r.total,r.wrong,r.skipped))}">Send to parent</a></div>`).join('')||'<p class="mut">None</p>'}</div>
 <div class="card"><h3>Messages from visitors</h3>${a.contacts.map(c=>`<div class="row" style="justify-content:space-between;margin:8px 0"><span><b>${esc(c.name)}</b> (${esc(c.phone)}): ${esc(c.message)}</span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(c.phone)}">Reply on WhatsApp</a></div>`).join('')||'<p class="mut">None</p>'}</div>
 <div class="card"><h3>Mentorship requests</h3>${a.mentor.map(m=>`<div class="row" style="justify-content:space-between;margin:8px 0"><span><b>${esc(m.name)}</b>: ${esc(m.msg)}</span>${m.phone?`<a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(m.phone)}">Reply on WhatsApp</a>`:''}</div>`).join('')||'<p class="mut">None</p>'}</div>`}
@@ -428,7 +511,7 @@ async function load(){
   if(!S.user)return;
   try{S.user={...S.user,...(await D.me(S.user))};LS.set('aurion_user',S.user)}catch{}
   try{S.prog=await D.progress(S.user)}catch{S.prog={days:{},goalMin:CFG.goalMin}}
-  try{S.content=await D.content()}catch{}
+  try{S.content=await D.content(S.user)}catch{}
   try{S.tests=await D.tests(S.user)}catch{S.tests=[]}
   try{S.ownerWa=(canMentor(S.user)&&D.mode==='server')?(await D.srv('/owner-contact')).wa:null}catch{S.ownerWa=null}
 }
@@ -437,7 +520,7 @@ async function go(v,pop){if(!pop&&v!==S.view){try{history.pushState({v},'')}catc
   if((v==='tests'||v==='dash')&&S.user){try{S.tests=await D.tests(S.user)}catch(e){if(v==='tests')toast(e.message);else S.tests=[]}}
   if(v==='admin'&&S.adminKey)await refreshAdmin();
   render()}
-async function refreshAdmin(){try{S.adminData={students:await D.admin.students(),payments:await D.admin.payments(),mentor:await D.admin.mentorReqs(),contacts:await D.admin.contacts(),results:await D.admin.results(),tests:await D.admin.tests()}}catch(e){toast(e.message);S.adminKey=null}}
+async function refreshAdmin(){try{S.adminData={students:await D.admin.students(),payments:await D.admin.payments(),mentor:await D.admin.mentorReqs(),contacts:await D.admin.contacts(),results:await D.admin.results(),tests:await D.admin.tests(),content:await D.admin.content(),resets:await D.admin.resets()}}catch(e){toast(e.message);S.adminKey=null}}
 const acts={
   rfilter(a){S.rfilter=a.dataset.f;render()},
   dtab(a){S.dtab=a.dataset.t;render()},
@@ -447,7 +530,8 @@ const acts={
   async install(){if(!deferredInstall)return;deferredInstall.prompt();try{await deferredInstall.userChoice}catch(e){}deferredInstall=null;render()},
   go:a=>go(a.dataset.v),
   logout(){flush();S.user=null;D.token=null;LS.set('aurion_user',null);S.view='home';render()},
-  toggleReg(){S.authReg=!S.authReg;render()},
+  toggleReg(){S.authMode=S.authMode==='reg'?'login':'reg';render()},
+  amode(a){S.authMode=a.dataset.m;render()},
   async startTest(a){try{S.test=await D.testQs(S.user,a.dataset.id);S.testAns={};S.testRes=null;subPush();render();window.scrollTo(0,0)}catch(e){toast(e.message)}},
   pick(a){S.testAns[+a.dataset.i]=+a.dataset.j;render()},
   async submitTest(){const t0=S.test,un=t0.questions.length-Object.keys(S.testAns).length;if(un>0&&!confirm(un+' question'+(un>1?'s are':' is')+' not attempted. Submit anyway?'))return;try{const t=S.test;S.rfilter='all';S.testRes=await D.submitTest(S.user,t.id,t.questions.map((_,i)=>S.testAns[i]??-1));render();window.scrollTo(0,0)}catch(e){toast(e.message)}},
@@ -458,11 +542,16 @@ const acts={
   ans(a){const i=+a.dataset.i;if(S.answers[i]===undefined){S.answers[i]=+a.dataset.j;render()}},
   selPlan(a){S.selPlan=a.dataset.id;render();setTimeout(()=>$('#qr')?.scrollIntoView({behavior:'smooth'}),50)},
   async approve(a){try{await D.admin.approve(a.dataset.id);toast('Approved');await refreshAdmin();render()}catch(e){toast(e.message)}},
+  ocls(a){S.ocls=a.dataset.g;render()},
+  async delcontent(a){if(!confirm('Delete this item?'))return;try{await D.admin.delContent(a.dataset.kind,a.dataset.id);toast('Deleted');await refreshAdmin();render()}catch(e){toast(e.message)}},
+  async issue(a){try{const r=await D.admin.issueCode(a.dataset.id);$('#codeout').innerHTML=`<div class="q" style="margin-top:8px"><b>${esc(r.name)}</b>: code <b style="font-size:22px;letter-spacing:3px;color:var(--gold)">${esc(r.code)}</b> <span class="mut">(shown only now, valid 30 min)</span><div class="row" style="margin-top:8px"><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(r.parentPhone)}?text=${encodeURIComponent('Aurion EdTech: PIN reset code for '+r.name+' is '+r.code+'. Valid for 30 minutes. Do not share it with anyone else.')}">Send to parent on WhatsApp</a></div></div>`;await refreshAdmin()}catch(e){toast(e.message)}},
+  async delreset(a){try{await D.admin.delReset(a.dataset.id);await refreshAdmin();render()}catch(e){toast(e.message)}},
   async deltest(a){if(!confirm('Delete this test and all its results? This cannot be undone.'))return;try{await D.admin.delTest(a.dataset.id);toast('Test deleted');await refreshAdmin();render()}catch(e){toast(e.message)}},
   async grant(a){try{await D.admin.grant(a.dataset.id);toast('7 days added');await refreshAdmin();render()}catch(e){toast(e.message)}},
   async alerts(a){try{const list=await D.admin.alerts(a.dataset.kind);
     $('#alertout').innerHTML=list.length?list.map(x=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(x.name)} <span class="mut">(${esc(x.parentPhone)})</span></span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(x.parentPhone)}?text=${encodeURIComponent(x.msg)}">Send on WhatsApp</a></div>`).join(''):'<p class="mut">Nobody to message 🎉</p>'}catch(e){toast(e.message)}}
 };
+document.addEventListener('change',async e=>{const c=e.target.closest('[data-chg]');if(!c)return;try{await D.admin.setClass(c.dataset.chg,c.value);toast('Class updated');await refreshAdmin();render()}catch(err){toast(err.message)}});
 document.addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(a){e.preventDefault();acts[a.dataset.act]?.(a)}});
 document.addEventListener('submit',async e=>{
   const f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();
@@ -470,18 +559,64 @@ document.addEventListener('submit',async e=>{
   try{
     if(k==='register'||k==='login'){
       const u=k==='register'?await D.register(v):await D.login(v.phone,v.pin);
-      S.user={...u,token:D.token};LS.set('aurion_user',S.user);await go('dash');toast('Welcome '+u.name)}
+      S.user={...u,token:D.token};LS.set('aurion_user',S.user);S.authMode=null;await go('dash');toast('Welcome '+u.name)}
     else if(k==='genq'){toast('Generating…');const r=await D.genQ({...v,cls:S.user.cls});S.qs=r.questions;S.answers={};if(r.demo)toast('Demo questions. Connect the backend for real AI.');render()}
     else if(k==='pay'){await D.pay(S.user,S.selPlan,v.utr);S.selPlan=null;toast('Submitted! Owner will verify and activate.');render()}
     else if(k==='contact'){if(!/^\d{10}$/.test(v.phone))throw new Error('Enter a 10-digit number');await D.contact(v);f.reset();toast('Message sent. The owner will contact you.')}
-    else if(k==='addtest'){const questions=parseMcq(v.paper);await D.admin.addTest({title:v.title,subject:v.subject,questions,grand:v.grand==='on'||v.grand===true});toast('Test uploaded: '+questions.length+' questions');f.reset();await refreshAdmin();render()}
+    else if(k==='addtest'){const questions=parseMcq(v.paper);await D.admin.addTest({grade:S.ocls||'10',title:v.title,subject:v.subject,questions,grand:v.grand==='on'||v.grand===true});toast('Test uploaded: '+questions.length+' questions');f.reset();await refreshAdmin();render()}
+    else if(k==='forgot'){if(!/^\d{10}$/.test(v.phone)||!/^\d{10}$/.test(v.parentPhone))throw new Error('Enter 10-digit numbers');await D.forgot(v.phone,v.parentPhone);toast('Request sent. The owner will send a code to your parent on WhatsApp.');S.authMode='reset';render()}
+    else if(k==='reset'){const u=await D.resetPin(v.phone,v.code,v.pin);S.user={...u,token:D.token};LS.set('aurion_user',S.user);S.authMode=null;await go('dash');toast('PIN changed. Welcome back!')}
+    else if(k==='chpin'){await D.changePin(S.user,v.old,v.pin);S.user.token=D.token;LS.set('aurion_user',S.user);f.reset();toast('PIN changed')}
     else if(k==='mentor'){await D.mentor(S.user,v.msg);f.reset();toast('Request sent to the owner')}
     else if(k==='adminlogin'){S.adminKey=v.key;if(D.mode==='demo'&&v.key!==CFG.adminKey){S.adminKey=null;throw new Error('Wrong key')}await go('admin')}
-    else if(k==='addrec'){if(!ytId(v.url))throw new Error('Invalid YouTube link');await D.admin.add('recorded',v);toast('Lecture added');f.reset()}
-    else if(k==='addlive'){await D.admin.add('live',v);toast('Live class scheduled');f.reset()}
+    else if(k==='addrec'){if(!ytId(v.url))throw new Error('Invalid YouTube link');await D.admin.add('recorded',{...v,grade:S.ocls||'10'});toast('Lecture added to '+gname(S.ocls||'10'));f.reset();await refreshAdmin();render()}
+    else if(k==='addlive'){await D.admin.add('live',{...v,grade:S.ocls||'10'});toast('Live class scheduled');f.reset();await refreshAdmin();render()}
   }catch(err){toast(err.message)}
 });
 window.addEventListener('beforeunload',flush);
+function runIntro(){
+  let seen=false;try{seen=sessionStorage.getItem('aurion_intro')==='1'}catch(e){}
+  const q=location.search,force=/[?&]intro=1/.test(q),clip=/[?&]clip=1/.test(q);
+  if(!force&&(seen||navigator.webdriver||(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches)))return;
+  try{sessionStorage.setItem('aurion_intro','1')}catch(e){}
+  const el=document.createElement('div');el.id='intro';
+  el.innerHTML=`<canvas></canvas><div class="stage"><div class="flare"></div><div class="ilogo">${logoMark(112,'i')}</div><div class="ititle">AURION</div><div class="isub">EDTECH</div><div class="itag">Learn every day • Real mentorship</div></div><div class="ibar t"></div><div class="ibar b"></div><div class="icred">Developed by concept of Irfan Ansari</div><button class="iskip" type="button">Skip ›</button>`;
+  document.body.appendChild(el);
+  const cv=el.querySelector('canvas'),ctx=cv.getContext('2d'),stage=el.querySelector('.stage'),R=Math.random;
+  let W,H;const DPR=Math.min(2,window.devicePixelRatio||1);
+  const fit=()=>{W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;cv.style.width=W+'px';cv.style.height=H+'px';ctx.setTransform(DPR,0,0,DPR,0,0);stage.style.setProperty('--cy',(H*.42)+'px')};fit();addEventListener('resize',fit);
+  const stars=Array.from({length:240},()=>({a:R()*6.283,d:R()*60+8,s:30+R()*220,c:R()<.3?'255,217,138':'154,184,255'}));
+  let sparks=[],rings=[],fired=false,done=false;const t0=performance.now();let last=t0;
+  const burst=(n,sp)=>{for(let i=0;i<n;i++){const a=R()*6.283,v=sp*(.2+R()*.8);sparks.push({x:W/2,y:H*.42,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:1,dec:.35+R()*.6,r:1+R()*2.2,c:R()<.6?'255,200,90':'255,240,200'})}};
+  function end(){if(done)return;done=true;if(clip)return;el.classList.add('out');removeEventListener('resize',fit);setTimeout(()=>el.remove(),750)}
+  el.addEventListener('click',end);
+  function frame(now){
+    if(done&&!clip)return;
+    const t=Math.max(0,(now-t0)/1000),dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;
+    ctx.fillStyle='#02030a';ctx.fillRect(0,0,W,H);
+    const cx=W/2,cy=H*.42,w=t<1.75?Math.pow(t/1.75,2.2):0,sf=t<1.75?1:Math.max(0,1-(t-1.75)*2);
+    if(sf>0){ctx.lineCap='round';for(const s of stars){s.d+=s.s*(1+w*16)*dt*(1+s.d/220);const len=Math.min(s.d,s.s*.05*(1+w*9)),ca=Math.cos(s.a),sa=Math.sin(s.a),x2=cx+ca*s.d,y2=cy+sa*s.d;
+      if(x2<-50||x2>W+50||y2<-50||y2>H+50){s.d=R()*40+6;s.a=R()*6.283;continue}
+      ctx.strokeStyle=`rgba(${s.c},${(.25+w*.7)*sf})`;ctx.lineWidth=.6+w*1.8+(s.d/Math.max(W,H))*1.5;ctx.beginPath();ctx.moveTo(cx+ca*(s.d-len),cy+sa*(s.d-len));ctx.lineTo(x2,y2);ctx.stroke()}}
+    if(t<1.75){const g=ctx.createRadialGradient(cx,cy,0,cx,cy,40+w*140);g.addColorStop(0,`rgba(255,235,190,${.15+w*.85})`);g.addColorStop(1,'rgba(245,185,66,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
+    if(t>=1.75&&!fired){fired=true;burst(260,Math.max(W,H)*.55);rings.push({t:t},{t:t+.14});el.classList.add('go')}
+    if(fired){
+      const f=Math.max(0,1-(t-1.75)*2);
+      if(f>0){const g=ctx.createRadialGradient(cx,cy,0,cx,cy,Math.max(W,H)*.7);g.addColorStop(0,`rgba(255,255,255,${f})`);g.addColorStop(.3,`rgba(255,226,160,${f*.6})`);g.addColorStop(1,'rgba(255,200,90,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
+      const lg=ctx.createRadialGradient(cx,cy,0,cx,cy,Math.min(W,H)*.55);lg.addColorStop(0,'rgba(245,185,66,.22)');lg.addColorStop(1,'rgba(245,185,66,0)');ctx.fillStyle=lg;ctx.fillRect(0,0,W,H);
+      for(const r of rings){const k=t-r.t;if(k<0||k>1.6)continue;const rad=k*Math.max(W,H)*.75,al=Math.max(0,1-k/1.6);
+        ctx.strokeStyle=`rgba(255,220,150,${al*.8})`;ctx.lineWidth=2+al*10;ctx.beginPath();ctx.arc(cx,cy,rad,0,6.283);ctx.stroke();
+        ctx.strokeStyle=`rgba(154,184,255,${al*.35})`;ctx.lineWidth=1+al*3;ctx.beginPath();ctx.arc(cx,cy,rad*.93,0,6.283);ctx.stroke()}
+      if(t<4.8&&R()<.35)burst(1,90);
+      ctx.globalCompositeOperation='lighter';
+      for(const p of sparks){p.x+=p.vx*dt;p.vx*=1-1.6*dt;p.y+=p.vy*dt;p.vy=p.vy*(1-1.6*dt)-14*dt;p.l-=p.dec*dt;if(p.l<=0)continue;ctx.fillStyle=`rgba(${p.c},${p.l})`;ctx.beginPath();ctx.arc(p.x,p.y,p.r*p.l+.4,0,6.283);ctx.fill()}
+      sparks=sparks.filter(p=>p.l>0);ctx.globalCompositeOperation='source-over';
+      const sh=Math.max(0,1-(t-1.75)*1.7)*16,tr=sh>.2?`translate(${((R()-.5)*sh).toFixed(1)}px,${((R()-.5)*sh).toFixed(1)}px)`:'';stage.style.transform=tr;cv.style.transform=tr}
+    if(t>.1)el.classList.add('bars');
+    if(t>5.7)end();
+    requestAnimationFrame(frame)}
+  requestAnimationFrame(frame);
+  el.querySelector('.iskip').addEventListener('click',e=>{e.stopPropagation();end()})}
 const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let deferredInstall=null;
@@ -497,7 +632,7 @@ window.addEventListener('popstate',e=>{
   const st=e.state||{v:S.user?'dash':'home'};
   flush();S.playing=false;S.liveRoom=null;S.watching=null;S.test=null;S.testRes=null;S.testAns={};
   if(st.v===S.view){render()}else{go(st.v,true)}});
-(async()=>{await D.init();try{history.replaceState({v:S.user?'dash':'home'},'')}catch(e){}if(S.user){S.view='dash';await load()}render()})();
+(async()=>{runIntro();await D.init();try{history.replaceState({v:S.user?'dash':'home'},'')}catch(e){}if(S.user){S.view='dash';await load()}render()})();
 </script>
 </body>
 </html>
