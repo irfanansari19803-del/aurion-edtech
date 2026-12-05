@@ -18,7 +18,7 @@ const clean = v => String(v || '').replace(/\s+/g, '').replace(/^["']+|["']+$/g,
 const SB_URL = clean(process.env.SUPABASE_URL).replace(/\/+$/, ''), SB_KEY = clean(process.env.SUPABASE_KEY);
 if (SB_URL || SB_KEY) console.log(`Supabase config: host=${SB_URL.replace(/^https?:\/\//, '')} keyStart=${SB_KEY.slice(0, 10)} keyLength=${SB_KEY.length}`);
 const CRON_KEY = process.env.CRON_KEY || ADMIN_KEY;
-let db = { students: {}, payments: [], recorded: [], live: [], mentor: [], alertLog: [], monthlySent: {}, contacts: [], tests: [], results: [], resets: [] };
+let db = { students: {}, payments: [], recorded: [], live: [], mentor: [], alertLog: [], monthlySent: {}, contacts: [], tests: [], results: [], resets: [], chapters: {}, purchases: [] };
 // New-style keys (sb_secret_...) go only in the apikey header; old JWT keys (eyJ...) also go in Authorization.
 const sbHeaders = { apikey: SB_KEY, ...(String(SB_KEY).startsWith('eyJ') ? { Authorization: 'Bearer ' + SB_KEY } : {}), 'Content-Type': 'application/json' };
 async function loadDb() {
@@ -50,7 +50,7 @@ const save = () => { persist(); };
 const uid = () => crypto.randomBytes(5).toString('hex');
 const today = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const hash = (pin, salt) => crypto.scryptSync(pin, salt, 32).toString('hex');
-const pub = s => ({ id: s.id, name: s.name, cls: s.cls, grade: s.grade || null, stream: s.stream || null, phone: s.phone, parentPhone: s.parentPhone, plan: s.plan, paidUntil: s.paidUntil, trialUsed: s.trialUsed, joined: s.joined || 0 });
+const pub = s => ({ id: s.id, name: s.name, cls: s.cls, grade: s.grade || null, stream: s.stream || null, phone: s.phone, parentPhone: s.parentPhone, plan: s.plan, paidUntil: s.paidUntil, trialUsed: s.trialUsed, joined: s.joined || 0, wallet: s.wallet || 0 });
 
 /* ---------- SMS (Twilio). Swap for MSG91/Fast2SMS if you prefer ---------- */
 async function sendSMS(to, body) {
@@ -70,6 +70,12 @@ async function sendSMS(to, body) {
 const GRADES = ['6', '7', '8', '9', '10', '11', '12'];
 const OPEN_GRADES = ['6', '7', '8', '9', '10', '12']; // Class 11 = awaiting (enrolment closed)
 const gradeOf = s => s.grade || (String(s.cls || '').match(/\b(1[0-2]|[6-9])\b/) || [])[1] || null; // legacy students: read class from text
+// Access tiers: paid Starter/Pro/Elite = full class; free trial / 19-rupee trial / expired = only items the owner marked "free preview".
+const fullAccess = s => active(s) && ['basic', 'pro', 'elite'].includes(s.plan);
+const liveAccess = s => active(s) && ['pro', 'elite'].includes(s.plan);
+const OWN_DAYS = 60; // single chapter items stay unlocked for 60 days
+const owned = (s, kind, id) => !!(s.owned && s.owned[kind + ':' + id] > Date.now());
+const canOpen = (s, item, live, kind) => (live ? liveAccess(s) : fullAccess(s)) || !!item.free || (!!kind && owned(s, kind, item.id));
 const forStudent = (items, s) => { const g = gradeOf(s); return items.filter(x => !x.grade || x.grade === g); };
 
 /* ---------- security helpers ---------- */
@@ -201,9 +207,11 @@ app.post('/api/watch', auth, (req, res) => {
 app.get('/api/progress', auth, (req, res) => res.json({ days: req.s.watch, goalMin: GOAL_MIN }));
 
 app.get('/api/content', auth, (req, res) => {
-  if (!active(req.s)) return res.json({ recorded: [], live: [] });
-  const canLive = ['freetrial', 'trial', 'pro', 'elite'].includes(req.s.plan);
-  res.json({ recorded: forStudent(db.recorded, req.s), live: canLive ? forStudent(db.live, req.s) : [] });
+  const s = req.s;
+  const meta = x => ({ id: x.id, title: x.title, subject: x.subject, chapter: x.chapter || '', price: x.price || 0 });
+  const rec = forStudent(db.recorded, s).map(x => canOpen(s, x, false, 'recorded') ? { ...meta(x), url: x.url, free: !!x.free, bought: !fullAccess(s) && !x.free } : { ...meta(x), locked: true }); // locked items never include the video link
+  const liv = forStudent(db.live, s).map(x => canOpen(s, x, true) ? { id: x.id, title: x.title, time: x.time, room: x.room, free: !!x.free } : { id: x.id, title: x.title, time: x.time, locked: true, need: 'pro' });
+  res.json({ recorded: rec, live: liv, chapters: db.chapters[gradeOf(s)] || {} });
 });
 
 
@@ -262,7 +270,26 @@ Return ONLY a JSON array. Each item: {"q": string, "options": [4 strings], "answ
 });
 
 /* ---------- payments (UPI, owner verifies UTR) ---------- */
+app.get('/api/wallet', auth, (req, res) => res.json({ balance: req.s.wallet || 0, tx: (req.s.tx || []).slice(-30).reverse(), pending: db.payments.filter(p => p.studentId === req.s.id && p.plan === 'wallet' && p.status === 'pending').map(p => p.amount) }));
+app.post('/api/buy', auth, limit('buy', 60, 3600000), (req, res) => {
+  const s = req.s, kind = req.body.kind, list = { recorded: db.recorded, tests: db.tests }[kind];
+  const it = list && forStudent(list, s).find(x => x.id === req.body.id);
+  if (!it || !(it.price > 0)) return res.status(404).json({ error: 'This item is not sold separately' });
+  if (canOpen(s, it, false, kind) && (fullAccess(s) || it.free || owned(s, kind, it.id))) return res.status(400).json({ error: 'Already unlocked' });
+  if ((s.wallet || 0) < it.price) return res.status(402).json({ error: 'Not enough wallet balance. Please recharge.' });
+  s.wallet -= it.price; s.owned = s.owned || {}; s.owned[kind + ':' + it.id] = Date.now() + OWN_DAYS * 864e5;
+  s.tx = (s.tx || []).concat({ at: Date.now(), amt: -it.price, note: it.title }).slice(-100);
+  db.purchases.push({ studentId: s.id, kind, itemId: it.id, title: it.title, chapter: it.chapter || '', price: it.price, at: Date.now() });
+  save(); res.json({ ok: true, balance: s.wallet });
+});
 app.post('/api/payments', auth, (req, res) => {
+  if (req.body.plan === 'wallet') {
+    const amt = parseInt(req.body.amount);
+    if (!(amt >= 10 && amt <= 5000) || !/^\d{12}$/.test(String(req.body.utr))) return res.status(400).json({ error: 'Amount must be 10 to 5000 and UTR 12 digits' });
+    if (db.payments.some(p => p.utr === req.body.utr)) return res.status(400).json({ error: 'This UTR was already submitted' });
+    db.payments.push({ id: uid(), studentId: req.s.id, name: req.s.name, plan: 'wallet', amount: amt, utr: req.body.utr, status: 'pending', at: Date.now() });
+    save(); return res.json({ ok: true });
+  }
   const plan = PLANS[req.body.plan];
   if (!plan || !/^\d{12}$/.test(String(req.body.utr))) return res.status(400).json({ error: 'Invalid plan or UTR' });
   if (req.body.plan === 'trial' && (req.s.trialUsed || active(req.s) || db.payments.some(p => p.studentId === req.s.id && p.plan === 'trial' && p.status === 'pending'))) return res.status(400).json({ error: 'The 2-day trial is only for new students without an active plan' });
@@ -297,6 +324,7 @@ app.post('/api/admin/payments/:id/approve', admin, (req, res) => {
   if (!p || p.status !== 'pending') return res.status(404).json({ error: 'Not found' });
   const s = db.students[p.studentId];
   p.status = 'approved';
+  if (p.plan === 'wallet') { s.wallet = (s.wallet || 0) + p.amount; s.tx = (s.tx || []).concat({ at: Date.now(), amt: p.amount, note: 'Wallet recharge' }).slice(-100); save(); return res.json({ ok: true }); }
   if (p.plan === 'trial') s.trialUsed = true;
   s.plan = p.plan;
   s.paidUntil = Math.max(Date.now(), s.paidUntil) + PLANS[p.plan].days * 864e5;
@@ -307,12 +335,34 @@ app.post('/api/admin/content', admin, (req, res) => {
   if (!['recorded', 'live'].includes(kind)) return res.status(400).json({ error: 'Bad kind' });
   if (!GRADES.includes(String(item.grade))) return res.status(400).json({ error: 'Select a class first' });
   const str = (v, n) => String(v || '').slice(0, n);
-  const out = { id: uid(), grade: String(item.grade), title: str(item.title, 120), subject: str(item.subject, 60), at: Date.now() };
+  const out = { id: uid(), free: !!item.free, chapter: String(item.chapter || '').slice(0, 100), price: Math.min(Math.max(parseInt(item.price) || 0, 0), 999), grade: String(item.grade), title: str(item.title, 120), subject: str(item.subject, 60), at: Date.now() };
   if (!out.title) return res.status(400).json({ error: 'Title needed' });
   if (kind === 'recorded') out.url = str(item.url, 300); else { out.time = str(item.time, 60); out.room = str(item.room, 300); }
   db[kind].push(out); save(); res.json({ ok: true });
 });
-app.get('/api/admin/content', admin, (_, res) => res.json({ recorded: db.recorded, live: db.live }));
+app.post('/api/admin/free/:kind/:id', admin, (req, res) => {
+  const list = req.params.kind === 'tests' ? db.tests : db[req.params.kind];
+  const it = Array.isArray(list) && ['recorded', 'live', 'tests'].includes(req.params.kind) && list.find(x => x.id === req.params.id);
+  if (!it) return res.status(404).json({ error: 'Not found' });
+  it.free = !!req.body.free; save(); res.json({ ok: true, free: it.free });
+});
+app.get('/api/admin/content', admin, (_, res) => res.json({ recorded: db.recorded, live: db.live, chapters: db.chapters }));
+app.post('/api/admin/price/:kind/:id', admin, (req, res) => {
+  const list = { recorded: db.recorded, tests: db.tests }[req.params.kind], it = list && list.find(x => x.id === req.params.id);
+  if (!it) return res.status(404).json({ error: 'Not found' });
+  it.price = Math.min(Math.max(parseInt(req.body.price) || 0, 0), 999); save(); res.json({ ok: true });
+});
+app.post('/api/admin/chapters', admin, (req, res) => {
+  const g = String(req.body.grade), sub = String(req.body.subject || '').slice(0, 40);
+  if (!GRADES.includes(g) || !sub) return res.status(400).json({ error: 'Class and subject needed' });
+  const list = (Array.isArray(req.body.list) ? req.body.list : []).map(x => String(x).trim().slice(0, 100)).filter(Boolean).slice(0, 60);
+  db.chapters[g] = db.chapters[g] || {}; db.chapters[g][sub] = list; save(); res.json({ ok: true });
+});
+app.get('/api/admin/sales', admin, (_, res) => {
+  const m = {}; db.purchases.forEach(p => { const k = p.kind + ':' + p.itemId; m[k] = m[k] || { title: p.title, chapter: p.chapter, kind: p.kind, n: 0, sum: 0 }; m[k].n++; m[k].sum += p.price; });
+  const top = Object.values(m).sort((a, b) => b.sum - a.sum).slice(0, 15);
+  res.json({ top, total: db.purchases.reduce((a, p) => a + p.price, 0), count: db.purchases.length });
+});
 app.delete('/api/admin/content/:kind/:id', admin, (req, res) => {
   if (!['recorded', 'live'].includes(req.params.kind)) return res.status(400).json({ error: 'Bad kind' });
   const n = db[req.params.kind].length;
@@ -344,11 +394,11 @@ app.post('/api/admin/tests', admin, (req, res) => {
   if (!title || !Array.isArray(questions) || !questions.length || questions.length > 200) return res.status(400).json({ error: 'Invalid test' });
   const ok = questions.every(q => q.q && Array.isArray(q.options) && q.options.length === 4 && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < 4);
   if (!ok) return res.status(400).json({ error: 'Each question needs 4 options and a correct answer' });
-  db.tests.push({ id: uid(), title: String(title).slice(0, 100), subject: String(subject || '').slice(0, 60), at: Date.now(), grand: !!grand, grade,
+  db.tests.push({ id: uid(), title: String(title).slice(0, 100), subject: String(subject || '').slice(0, 60), at: Date.now(), grand: !!grand, grade, free: !!req.body.free, chapter: String(req.body.chapter || '').slice(0, 100), price: Math.min(Math.max(parseInt(req.body.price) || 0, 0), 999),
     questions: questions.map(q => ({ q: String(q.q).slice(0, 500), options: q.options.map(o => String(o).slice(0, 200)), answer: q.answer })) });
   save(); res.json({ ok: true });
 });
-app.get('/api/admin/tests', admin, (_, res) => res.json({ tests: db.tests.map(t => ({ id: t.id, title: t.title, subject: t.subject, count: t.questions.length, grand: !!t.grand, grade: t.grade || null })) }));
+app.get('/api/admin/tests', admin, (_, res) => res.json({ tests: db.tests.map(t => ({ id: t.id, title: t.title, subject: t.subject, count: t.questions.length, grand: !!t.grand, grade: t.grade || null, free: !!t.free, chapter: t.chapter || '', price: t.price || 0 })) }));
 app.delete('/api/admin/tests/:id', admin, (req, res) => {
   const n = db.tests.length;
   db.tests = db.tests.filter(t => t.id !== req.params.id);
@@ -366,7 +416,6 @@ app.post('/api/admin/students/:id/grant', admin, (req, res) => {
 });
 app.get('/api/admin/results', admin, (_, res) => res.json({ results: db.results }));
 app.get('/api/tests', auth, (req, res) => {
-  if (!active(req.s)) return res.status(402).json({ error: 'Plan required' });
   res.json({ tests: forStudent(db.tests, req.s).map(t => {
     const mine = db.results.find(r => r.testId === t.id && r.studentId === req.s.id) || null;
     let done = null;
@@ -374,19 +423,19 @@ app.get('/api/tests', auth, (req, res) => {
       done = { score: mine.score, total: mine.total, correct: mine.correct, wrong: mine.wrong, skipped: mine.skipped, at: mine.at };
       if (t.grand) { const all = db.results.filter(r => r.testId === t.id); done.rank = 1 + all.filter(r => r.score > mine.score).length; done.of = all.length; }
     }
-    return { id: t.id, title: t.title, subject: t.subject, count: t.questions.length, grand: !!t.grand, at: t.at, done };
+    return { id: t.id, title: t.title, subject: t.subject, count: t.questions.length, grand: !!t.grand, at: t.at, done, free: !!t.free, chapter: t.chapter || '', price: t.price || 0, locked: !canOpen(req.s, t, false, 'tests') };
   }) });
 });
 app.get('/api/tests/:id', auth, (req, res) => {
-  if (!active(req.s)) return res.status(402).json({ error: 'Plan required' });
   const t = forStudent(db.tests, req.s).find(x => x.id === req.params.id);
   if (!t) return res.status(404).json({ error: 'Test not found' });
+  if (!canOpen(req.s, t, false, 'tests')) return res.status(402).json({ error: 'This test is locked. Unlock it to attempt.' });
   res.json({ test: { id: t.id, title: t.title, questions: t.questions.map(q => ({ q: q.q, options: q.options })) } });
 });
 app.post('/api/tests/:id/submit', auth, (req, res) => {
-  if (!active(req.s)) return res.status(402).json({ error: 'Plan required' });
   const t = forStudent(db.tests, req.s).find(x => x.id === req.params.id);
   if (!t) return res.status(404).json({ error: 'Test not found' });
+  if (!canOpen(req.s, t, false, 'tests')) return res.status(402).json({ error: 'This test is locked.' });
   if (db.results.some(r => r.testId === t.id && r.studentId === req.s.id)) return res.status(400).json({ error: 'You already submitted this test' });
   const ans = Array.isArray(req.body.answers) ? req.body.answers : [];
   const total = t.questions.length;
