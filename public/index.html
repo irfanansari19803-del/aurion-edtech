@@ -111,9 +111,9 @@ const CFG={
   goalMin:60,                    // daily watch-time goal (minutes)
   adminKey:'admin123',           // demo-mode owner key (server mode uses ADMIN_KEY from .env)
   plans:[
-    {id:'basic',name:'Starter',price:499,days:30,desc:'Recorded classes + MCQ tests'},
-    {id:'pro',name:'Pro',price:999,days:30,desc:'Recorded + Live classes + MCQ tests + parent reports'},
-    {id:'elite',name:'Elite',price:1999,days:30,desc:'Everything + 1:1 mentorship with the owner'}
+    {id:'basic',name:'Starter',price:499,days:30,desc:'All recorded lectures + all MCQ tests + monthly Grand Test'},
+    {id:'pro',name:'Pro',price:999,days:30,desc:'Everything in Starter + live classes + parent reports'},
+    {id:'elite',name:'Elite',price:1999,days:30,desc:'Everything in Pro + 1:1 mentorship with the owner'}
   ]
 };
 /* ================= helpers ================= */
@@ -130,12 +130,26 @@ function liveYt(r){return /youtu/.test(String(r))?ytId(r):null}
 function ytId(u){const m=String(u).match(/(?:v=|youtu\.be\/|embed\/)([\w-]{11})/);return m?m[1]:(/^[\w-]{11}$/.test(u)?u:null)}
 
 /* ================= classes ================= */
+const NCERT={
+'6':{Math:['Patterns in Mathematics','Lines and Angles','Number Play','Data Handling and Presentation','Prime Time','Perimeter and Area','Fractions','Playing with Constructions','Symmetry','The Other Side of Zero'],
+Science:['The Wonderful World of Science','Diversity in the Living World','Mindful Eating: A Path to a Healthy Body','Exploring Magnets','Measurement of Length and Motion','Materials Around Us','Temperature and Its Measurement','A Journey through States of Water','Methods of Separation in Everyday Life','Living Creatures: Exploring Their Characteristics',"Nature's Treasures",'Beyond Earth']},
+'7':{Math:['Large Numbers Around Us','Arithmetic Expressions','A Peek Beyond the Point','Expressions using Letter-Numbers','Parallel and Intersecting Lines','Number Play','A Tale of Three Intersecting Lines','Working with Fractions','Geometric Twins','Operations with Integers','Finding Common Ground','Another Peek Beyond the Point','Connecting the Dots...','Constructions and Tilings','Finding the Unknown'],
+Science:['The Ever-Evolving World of Science','Exploring Substances: Acidic, Basic, and Neutral','Electricity: Circuits and their Components','The World of Metals and Non-metals','Changes Around Us: Physical and Chemical','Adolescence: A Stage of Growth and Change','Heat Transfer in Nature','Measurement of Time and Motion','Life Processes in Animals','Life Processes in Plants','Light: Shadows and Reflections','Earth, Moon, and the Sun']},
+'8':{Math:['A Square and A Cube','Power Play','A Story of Numbers','Quadrilaterals','Number Play','We Distribute, Yet Things Multiply','Proportional Reasoning-1','Fractions in Disguise','The Baudhayana-Pythagoras Theorem','Proportional Reasoning-2','Exploring Some Geometric Themes','Tales by Dots and Lines','Algebra Play','Area'],
+Science:['Exploring the Investigative World of Science','Microorganisms: Our Invisible Friends and Foes','Coal and Petroleum','Combustion and Flame','Conservation of Plants and Animals','Reproduction in Animals','Force and Pressure','Friction','Sound','Chemical Effects of Electric Current','Some Natural Phenomena','Light','Pollution of Air and Water']},
+'9':{Math:['Orienting Yourself: The Use of Coordinates','Introduction to Linear Polynomials','The World of Numbers','Exploring Algebraic Identities',"I'm Up and Down, and Round and Round",'Measuring Space: Perimeter and Area','The Mathematics of Maybe: Introduction to Probability','Predicting What Comes Next?: Exploring Sequences and Progressions','Propositions and their Converses','How Quantities Combine: Understanding Data','The World of Algorithms','Quadrilaterals','Two Variables, One Line','Math of Space: Surface Area and Volume'],
+Science:['Exploration: Entering the World of Secondary Science','Cell: The Building Block of Life','Tissues in Action','Describing Motion Around Us','Exploring Mixtures and their Separation','How Forces Affect Motion','Work, Energy, and Simple Machines','Journey Inside the Atom','Atomic Foundations of Matter','Sound Waves: Characteristics and Applications','Reproduction: How Life Continues','Patterns in Life: Diversity and Classification','Earth as a System: Energy, Matter, and Life']},
+'10':{Math:['Real Numbers','Polynomials','Pair of Linear Equations in Two Variables','Quadratic Equations','Arithmetic Progressions','Triangles','Coordinate Geometry','Introduction to Trigonometry','Some Applications of Trigonometry','Circles','Areas Related to Circles','Surface Areas and Volumes','Statistics','Probability'],
+Science:['Chemical Reactions and Equations','Acids, Bases and Salts','Metals and Non-metals','Carbon and its Compounds','Life Processes','Control and Coordination','How do Organisms Reproduce?','Heredity','Light: Reflection and Refraction','The Human Eye and the Colourful World','Electricity','Magnetic Effects of Electric Current','Our Environment']}};
 const GRADES=['6','7','8','9','10','11','12'],OPEN_G=['6','7','8','9','10','12'];
 const gname=g=>g==='12'?'Class 12 • PCB':'Class '+g;
 const gradeOf=u=>u&&(u.grade||((String(u.cls||'').match(/\b(1[0-2]|[6-9])\b/)||[])[1])||null);
 const forU=(items,u)=>(items||[]).filter(x=>!x.grade||x.grade===gradeOf(u));
 const WEAK=['0000','1111','2222','3333','4444','5555','6666','7777','8888','9999','1234','4321','1212','2580','0123','1004'];
 const weakPin=(p,ph)=>WEAK.includes(p)||String(ph).endsWith(p);
+const fullAcc=u=>active(u)&&['basic','pro','elite'].includes(u.plan),liveAcc=u=>active(u)&&['pro','elite'].includes(u.plan);
+const daysLeft=u=>Math.ceil((u.paidUntil-Date.now())/864e5);
+const PLAN_NEED={basic:'Starter ₹499',pro:'Pro ₹999'};
 const rnd6=()=>String(Math.floor(100000+Math.random()*900000));
 
 /* ================= data layer: server mode or demo mode ================= */
@@ -163,7 +177,7 @@ const D={mode:'demo',token:null,
   async progress(u){
     if(this.mode==='server')return this.srv('/progress');
     const s=this.db().students.find(x=>x.id===u.id);return{days:s.watch,goalMin:CFG.goalMin}},
-  async content(u){if(this.mode==='server')return this.srv('/content');const d=this.db();return{recorded:forU(d.recorded,u),live:forU(d.live,u)}},
+  async content(u){if(this.mode==='server')return this.srv('/content');const d=this.db(),me=d.students.find(x=>x.id===u.id)||u,ow=x=>(me.owned||{})['recorded:'+x.id]>Date.now(),meta=x=>({id:x.id,title:x.title,subject:x.subject,chapter:x.chapter||'',price:x.price||0});return{chapters:(d.chapters||{})[gradeOf(u)]||{},recorded:forU(d.recorded,u).map(x=>fullAcc(u)||x.free||ow(x)?{...x,bought:!fullAcc(u)&&!x.free}:{...meta(x),locked:true}),live:forU(d.live,u).map(x=>liveAcc(u)||x.free?x:{id:x.id,title:x.title,time:x.time,locked:true})}},
   async genQ(p){
     if(this.mode==='server')return this.srv('/generate-questions','POST',p);
     const out=[];const n=+p.count||5;
@@ -182,10 +196,10 @@ const D={mode:'demo',token:null,
     const d=this.db();d.results=d.results||[];
     return forU(d.tests||[],u).map(t=>{const m=d.results.find(r=>r.testId===t.id&&r.studentId===u.id)||null;let done=null;
       if(m){done={score:m.score,total:m.total,correct:m.correct,wrong:m.wrong,skipped:m.skipped,at:m.at};if(t.grand){const all=d.results.filter(r=>r.testId===t.id);done.rank=1+all.filter(r=>r.score>m.score).length;done.of=all.length}}
-      return{id:t.id,title:t.title,subject:t.subject,count:t.questions.length,grand:!!t.grand,at:t.at,done}})},
+      return{id:t.id,title:t.title,subject:t.subject,count:t.questions.length,grand:!!t.grand,at:t.at,done,free:!!t.free,chapter:t.chapter||'',price:t.price||0,locked:!(fullAcc(u)||t.free||((d.students.find(x=>x.id===u.id)||{}).owned||{})['tests:'+t.id]>Date.now())}})},
   async testQs(u,id){
     if(this.mode==='server')return(await this.srv('/tests/'+id)).test;
-    const t=(this.db().tests||[]).find(x=>x.id===id);return{id:t.id,title:t.title,questions:t.questions.map(q=>({q:q.q,options:q.options}))}},
+    const t=(this.db().tests||[]).find(x=>x.id===id);if(!(fullAcc(u)||t.free||((this.db().students.find(x=>x.id===u.id)||{}).owned||{})['tests:'+id]>Date.now()))throw new Error('This test is locked. Unlock it to attempt.');return{id:t.id,title:t.title,questions:t.questions.map(q=>({q:q.q,options:q.options}))}},
   async submitTest(u,id,answers){
     if(this.mode==='server')return this.srv('/tests/'+id+'/submit','POST',{answers});
     const d=this.db();d.results=d.results||[];const t=d.tests.find(x=>x.id===id);
@@ -193,6 +207,18 @@ const D={mode:'demo',token:null,
     const total=t.questions.length,score=t.questions.filter((q,i)=>answers[i]===q.answer).length,skipped=t.questions.filter((q,i)=>!(Number.isInteger(answers[i])&&answers[i]>=0&&answers[i]<4)).length,wrong=total-score-skipped;
     d.results.push({id:uid(),testId:id,testTitle:t.title,studentId:u.id,name:u.name,parentPhone:u.parentPhone,score,total,correct:score,wrong,skipped,at:Date.now()});this.save(d);
     return{score,total,correct:score,wrong,skipped,answers:t.questions.map(q=>q.answer)}},
+  async wallet(u){
+    if(this.mode==='server')return this.srv('/wallet');
+    const d=this.db(),s=d.students.find(x=>x.id===u.id);return{balance:s.wallet||0,tx:(s.tx||[]).slice(-30).reverse(),pending:d.payments.filter(p=>p.studentId===u.id&&p.plan==='wallet'&&p.status==='pending').map(p=>p.amount)}},
+  async buy(u,kind,id){
+    if(this.mode==='server')return this.srv('/buy','POST',{kind,id});
+    const d=this.db(),s=d.students.find(x=>x.id===u.id),it=(d[kind]||[]).find(x=>x.id===id);
+    if(!it||!(it.price>0))throw new Error('This item is not sold separately');if((s.wallet||0)<it.price)throw new Error('Not enough wallet balance. Please recharge.');
+    s.wallet-=it.price;s.owned=s.owned||{};s.owned[kind+':'+id]=Date.now()+60*864e5;s.tx=(s.tx||[]).concat({at:Date.now(),amt:-it.price,note:it.title});
+    d.purchases=d.purchases||[];d.purchases.push({studentId:s.id,kind,itemId:id,title:it.title,chapter:it.chapter||'',price:it.price,at:Date.now()});this.save(d);return{ok:true,balance:s.wallet}},
+  async recharge(u,amount,utr){
+    if(this.mode==='server')return this.srv('/payments','POST',{plan:'wallet',amount,utr});
+    const d=this.db();d.payments.push({id:uid(),studentId:u.id,name:u.name,plan:'wallet',amount:+amount,utr,status:'pending',at:Date.now()});this.save(d)},
   async forgot(phone,parentPhone){
     if(this.mode==='server')return this.srv('/forgot','POST',{phone,parentPhone});
     const d=this.db();d.resets=d.resets||[];const s=d.students.find(x=>x.phone===phone&&x.parentPhone===parentPhone);
@@ -217,8 +243,8 @@ const D={mode:'demo',token:null,
     async payments(){if(D.mode==='server')return(await D.srv('/admin/payments','GET',null,this.h())).payments;return D.db().payments},
     async approve(id){
       if(D.mode==='server')return D.srv('/admin/payments/'+id+'/approve','POST',{},this.h());
-      const d=D.db(),p=d.payments.find(x=>x.id===id),s=d.students.find(x=>x.id===p.studentId),pl=CFG.plans.find(x=>x.id===p.plan);
-      p.status='approved';if(p.plan==='trial')s.trialUsed=true;s.plan=p.plan;s.paidUntil=Math.max(Date.now(),s.paidUntil)+pl.days*864e5;D.save(d)},
+      const d=D.db(),p=d.payments.find(x=>x.id===id),s=d.students.find(x=>x.id===p.studentId),pl=CFG.plans.find(x=>x.id===p.plan)||{};
+      p.status='approved';if(p.plan==='wallet'){s.wallet=(s.wallet||0)+p.amount;s.tx=(s.tx||[]).concat({at:Date.now(),amt:p.amount,note:'Wallet recharge'});D.save(d);return}if(p.plan==='trial')s.trialUsed=true;s.plan=p.plan;s.paidUntil=Math.max(Date.now(),s.paidUntil)+pl.days*864e5;D.save(d)},
     async add(kind,item){
       if(D.mode==='server')return D.srv('/admin/content','POST',{kind,item},this.h());
       const d=D.db();d[kind].push({id:uid(),...item});D.save(d)},
@@ -230,9 +256,13 @@ const D={mode:'demo',token:null,
         let tot=0,met=0,days=0;Object.entries(s.watch).forEach(([d,sec])=>{if(d.startsWith(ym)){tot+=sec;days++;if(sec>=CFG.goalMin*60)met++}});
         return days?[{name:s.name,parentPhone:s.parentPhone,msg:`${CFG.brand} monthly report (${ym}) for ${s.name}: studied ${days} days, ${(tot/3600).toFixed(1)} hrs total, daily goal met on ${met} days.`}]:[]})},
     async addTest(t){if(D.mode==='server')return D.srv('/admin/tests','POST',t,this.h());const d=D.db();d.tests=d.tests||[];d.tests.push({id:uid(),...t,at:Date.now()});D.save(d)},
-    async tests(){if(D.mode==='server')return(await D.srv('/admin/tests','GET',null,this.h())).tests;return(D.db().tests||[]).map(t=>({id:t.id,title:t.title,subject:t.subject,count:t.questions.length,grand:!!t.grand,grade:t.grade||null}))},
+    async tests(){if(D.mode==='server')return(await D.srv('/admin/tests','GET',null,this.h())).tests;return(D.db().tests||[]).map(t=>({id:t.id,title:t.title,subject:t.subject,count:t.questions.length,grand:!!t.grand,grade:t.grade||null,free:!!t.free,chapter:t.chapter||'',price:t.price||0}))},
     async delTest(id){if(D.mode==='server')return D.srv('/admin/tests/'+id,'DELETE',null,this.h());const d=D.db();d.tests=(d.tests||[]).filter(t=>t.id!==id);d.results=(d.results||[]).filter(r=>r.testId!==id);D.save(d)},
-    async content(){if(D.mode==='server')return D.srv('/admin/content','GET',null,this.h());const d=D.db();return{recorded:d.recorded,live:d.live}},
+    async content(){if(D.mode==='server')return D.srv('/admin/content','GET',null,this.h());const d=D.db();return{recorded:d.recorded,live:d.live,chapters:d.chapters||{}}},
+    async setPrice(kind,id,price){if(D.mode==='server')return D.srv('/admin/price/'+kind+'/'+id,'POST',{price},this.h());const d=D.db();d[kind].find(x=>x.id===id).price=price;D.save(d)},
+    async setChapters(grade,subject,list){if(D.mode==='server')return D.srv('/admin/chapters','POST',{grade,subject,list},this.h());const d=D.db();d.chapters=d.chapters||{};d.chapters[grade]=d.chapters[grade]||{};d.chapters[grade][subject]=list;D.save(d)},
+    async sales(){if(D.mode==='server')return D.srv('/admin/sales','GET',null,this.h());const m={},P=D.db().purchases||[];P.forEach(p=>{const k=p.kind+p.itemId;m[k]=m[k]||{title:p.title,chapter:p.chapter,kind:p.kind,n:0,sum:0};m[k].n++;m[k].sum+=p.price});return{top:Object.values(m).sort((a,b)=>b.sum-a.sum).slice(0,15),total:P.reduce((a,p)=>a+p.price,0),count:P.length}},
+    async setFree(kind,id,free){if(D.mode==='server')return D.srv('/admin/free/'+kind+'/'+id,'POST',{free},this.h());const d=D.db(),l=kind==='tests'?d.tests:d[kind];l.find(x=>x.id===id).free=free;D.save(d)},
     async delContent(kind,id){if(D.mode==='server')return D.srv('/admin/content/'+kind+'/'+id,'DELETE',null,this.h());const d=D.db();d[kind]=d[kind].filter(x=>x.id!==id);D.save(d)},
     async resets(){if(D.mode==='server')return(await D.srv('/admin/resets','GET',null,this.h())).resets;return(D.db().resets||[]).map(r=>({id:r.id,name:r.name,phone:r.phone,parentPhone:r.parentPhone,at:r.at,issued:!!r.code}))},
     async issueCode(id){if(D.mode==='server')return D.srv('/admin/resets/'+id+'/code','POST',{},this.h());const d=D.db(),r=d.resets.find(x=>x.id===id),c=rnd6();r.code=c;r.expires=Date.now()+30*6e4;r.tries=0;D.save(d);return{code:c,parentPhone:r.parentPhone,name:r.name}},
@@ -284,12 +314,12 @@ function render(){
   $('#app').innerHTML=`<header>${logoFull(36,'t')}<div>${u?`<button class="btn alt sm" data-act="logout">Logout</button>`:`<button class="btn sm" data-act="go" data-v="auth">Login / Join</button>`}</div></header><div class="wrap">${view()}<p class="mut" style="text-align:center;margin:28px 0 8px">© ${new Date().getFullYear()} Aurion EdTech<br>Developed by concept of <b style="color:var(--gold)">Irfan Ansari</b></p></div>${u?navBar():''}`;
   after();
 }
-function navBar(){const t=[['dash','🏠','Home'],['learn','▶️','Recorded'],['live','🔴','Live'],['tests','🧪','Tests'],['mentor','🎓','Mentor'],['pay','💳','Pay'],['parent','👪','Parent']];
-  return`<nav>${t.map(([v,i,l])=>`<button class="${S.view===v?'on':''}" data-act="go" data-v="${v}"><span>${i}</span>${l}</button>`).join('')}</nav>`}
+function navBar(){const t=[['dash','🏠','Home'],['learn','📚','My Class'],['mentor','🎓','Mentor'],['wallet','👛','Wallet'],['pay','💳','Plans'],['parent','👪','Parent']];
+  return`<nav>${t.map(([v,i,l])=>`<button class="${S.view===v||(v==='learn'&&['live','tests'].includes(S.view))?'on':''}" data-act="go" data-v="${v}"><span>${i}</span>${l}</button>`).join('')}</nav>`}
 function view(){
   const v=S.view,u=S.user;
   if(!u&&!['home','auth','admin','contact'].includes(v))return viewAuth();
-  return({home:viewHome,tests:viewTests,contact:viewContact,auth:viewAuth,dash:viewDash,learn:viewLearn,live:viewLive,mentor:viewMentor,pay:viewPay,parent:viewParent,admin:viewAdmin}[v]||viewHome)();
+  return({home:viewHome,tests:viewTests,contact:viewContact,auth:viewAuth,dash:viewDash,learn:viewLearn,live:viewLive,mentor:viewMentor,pay:viewPay,wallet:viewWallet,parent:viewParent,admin:viewAdmin}[v]||viewHome)();
 }
 function logoMark(s,id){id=id||'a';return`<svg class="lg" width="${s}" height="${s}" viewBox="0 0 64 64" role="img" aria-label="Aurion logo"><defs><linearGradient id="gg${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe9b3"/><stop offset="1" stop-color="#f5b942"/></linearGradient><linearGradient id="bg${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b2447"/><stop offset="1" stop-color="#0b1020"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="17" fill="url(#bg${id})" stroke="url(#gg${id})" stroke-width="2"/><g class="orb"><ellipse cx="32" cy="32" rx="27" ry="10.5" transform="rotate(-28 32 32)" fill="none" stroke="url(#gg${id})" stroke-width="1.4" stroke-dasharray="3 5" stroke-linecap="round" opacity=".75"/><circle cx="56" cy="22" r="2.6" fill="#ffd98a"/></g><path d="M19 47 32 15l13 32" fill="none" stroke="url(#gg${id})" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle class="core" cx="32" cy="38" r="4" fill="#fff"/><path class="spk" d="M48 12l1.6 3.4L53 17l-3.4 1.6L48 22l-1.6-3.4L43 17l3.4-1.6z" fill="#ffd98a"/></svg>`}
 const logoFull=(s,id)=>`<div class="logo">${logoMark(s,id)}<span class="lt"><span>Aurion</span><small>EDTECH</small></span></div>`;
@@ -301,8 +331,8 @@ function viewHome(){return`
 <div class="grid">
 ${[['🧪','MCQ Tests','Subject tests with instant score and result sent to parents.'],['⏱️','Daily Watch-Time Goal','Tracks study time. Missed the goal? Parents are informed on WhatsApp.'],['📊','Monthly Reports','Daily progress and a monthly report for parents.'],['🔴','Live + Recorded Classes','Join live or learn anytime from recordings.'],['🎓','Personal Mentorship','1:1 guidance directly from the owner.'],['💳','Easy UPI Payment','Pay by UPI, activate within minutes.']].map(x=>`<div class="card"><div style="font-size:28px">${x[0]}</div><h3>${x[1]}</h3><p class="mut">${x[2]}</p></div>`).join('')}</div>
 <h2 style="margin-top:24px">Choose your class</h2><p class="mut">Every class has its own recorded lectures, live classes and tests, so you only see what is for you.</p>
-<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))">${GRADES.map(g=>{const open=OPEN_G.includes(g);return`<div class="card" style="text-align:center;${open?'':'opacity:.65'}"><div style="font-size:26px;font-weight:800;color:var(--gold)">${g}</div><div class="mut">Class ${g}${g==='12'?' • PCB':''}</div>${open?`<span class="tag">Enrol open</span>`:`<span class="tag" style="background:#3a2f12;color:#f5b942">Awaiting</span>`}</div>`}).join('')}</div>
-<h2 style="margin-top:24px">Plans</h2><p class="mut">New students get the first 7 days free.</p><div class="grid">${planCards()}</div>
+<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))">${GRADES.map(g=>{const open=OPEN_G.includes(g);return`<div class="card" ${open?`data-act="hclass" data-g="${g}"`:''} style="text-align:center;cursor:${open?'pointer':'default'};${open?'':'opacity:.65'};${S.hg===g?'border-color:var(--gold)':''}"><div style="font-size:26px;font-weight:800;color:var(--gold)">${g}</div><div class="mut">Class ${g}${g==='12'?' • PCB':''}</div>${open?`<span class="tag">Enrol open</span>`:`<span class="tag" style="background:#3a2f12;color:#f5b942">Awaiting</span>`}</div>`}).join('')}</div>
+<h2 style="margin-top:24px">${S.hg?esc(gname(S.hg))+' plans':'Plans (same for every class)'}</h2><p class="mut">Tap a class above to see its plans. New students get 7 days free with free preview lectures and tests. Full course unlocks with a plan.</p><div class="grid">${planCards()}</div>
 <p class="mut" style="margin-top:20px;text-align:center">${D.mode==='demo'?'Demo mode (data stays in this browser). ':''}<a href="#" data-act="go" data-v="admin">Owner login</a></p>`}
 function planCards(){return CFG.plans.map(p=>`<div class="card"><h3>${p.name}</h3><div class="price">₹${p.price}<span class="mut">${p.days<30?'/ '+p.days+' days':'/month'}</span></div><p class="mut">${p.desc}</p></div>`).join('')}
 function viewContact(){return`
@@ -373,7 +403,7 @@ function grandCard(m){const cur=m.ym===ymOf(Date.now()),g=m.grands;
 function viewDash(){const u=S.user,g=S.prog?.goalMin||CFG.goalMin,st=stats(S.prog?.days||{},g);
   const nowYm=ymOf(Date.now()),ym=S.dmonth||nowYm,m=monthData(ym),tab=S.dtab||'overview';
   const jY=ymOf(joinKey(u,S.prog?.days||{})),canPrev=ym>jY,canNext=ym<nowYm;
-  const head=`<h2>Hi ${esc(u.name)} 👋</h2><p class="mut">${esc(u.cls)} • ${active(u)?`Plan: <b>${u.plan==='freetrial'?'Free trial':u.plan}</b> till ${new Date(u.paidUntil).toLocaleDateString()}`:'No active plan'}</p>${timerBar()}
+  const head=`${renewBanner(u)}<h2>Hi ${esc(u.name)} 👋</h2><p class="mut">${esc(u.cls)} • ${active(u)?`Plan: <b>${u.plan==='freetrial'?'Free trial':u.plan}</b> till ${new Date(u.paidUntil).toLocaleDateString()}`:'No active plan'}</p>${timerBar()}
 <div class="dtabs">${[['overview','Overview'],['attendance','Attendance'],['tests','Tests'],['report','Report']].map(([k,l])=>`<button class="${tab===k?'on':''}" data-act="dtab" data-t="${k}">${l}</button>`).join('')}</div>
 <div class="msw"><button data-act="dmonth" data-d="-1" ${canPrev?'':'disabled'} aria-label="Previous month">‹</button><b>${monthName(ym)}</b><button data-act="dmonth" data-d="1" ${canNext?'':'disabled'} aria-label="Next month">›</button></div>`;
   let body='';
@@ -398,17 +428,27 @@ ${m.subjAvg.length?`<div style="margin-top:10px">${m.subjAvg.map(s=>`<div class=
 <p style="margin:12px 0 0">${esc(remark(m))}</p></div>
 <div class="row noprint"><a class="btn" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(u.parentPhone||'')}?text=${encodeURIComponent(reportText(m))}">Send report to parent on WhatsApp</a><button class="btn alt" data-act="printRep">Save as PDF / Print</button></div>`;
   return head+body}
+function renewBanner(u){if(!u)return'';
+  if(!active(u))return`<div class="card" style="border-color:#7a3b3b"><b>Your plan has ended.</b> <span class="mut">Renew to unlock all lectures, tests and live classes of ${esc(gname(gradeOf(u)||''))}.</span><div class="row" style="margin-top:8px"><button class="btn sm" data-act="go" data-v="pay">Renew now</button></div></div>`;
+  const n=daysLeft(u);
+  if(u.plan==='freetrial'||u.plan==='trial')return`<div class="card" style="border-color:var(--gold)"><b>🎁 Free trial: ${n} day${n>1?'s':''} left.</b> <span class="mut">You can use the free preview lectures and tests. Unlock the full ${esc(gname(gradeOf(u)||''))} course from ₹499/month.</span><div class="row" style="margin-top:8px"><button class="btn sm" data-act="go" data-v="pay">See plans</button></div></div>`;
+  if(n<=5)return`<div class="card" style="border-color:var(--gold)"><b>⏳ Your plan ends in ${n} day${n>1?'s':''}.</b> <span class="mut">Renew early. The new month is added after your current days, so nothing is lost.</span><div class="row" style="margin-top:8px"><button class="btn sm" data-act="go" data-v="pay">Renew</button></div></div>`;
+  return''}
+function classTabs(cur){const u=S.user;return`<div class="card" style="padding:10px 14px"><div class="mut">📚 ${esc(gname(gradeOf(u)||''))} • everything for your class in one place</div><div class="dtabs" style="margin-top:6px">${[['learn','▶️ Lectures'],['live','🔴 Live'],['tests','🧪 Tests']].map(([v,l])=>`<button class="${cur===v?'on':''}" data-act="go" data-v="${v}">${l}</button>`).join('')}</div></div>${renewBanner(u)}`}
+const lockRow=(c,need,sub,kind)=>`<div class="card row" style="justify-content:space-between;opacity:.9"><div><h3>🔒 ${esc(c.title)}</h3><span class="mut">${sub||esc(c.subject||'')}</span></div><span class="row" style="gap:6px;flex-wrap:nowrap">${kind&&c.price>0?`<button class="btn sm" data-act="buy" data-kind="${kind}" data-id="${c.id}" data-price="${c.price}">Buy ₹${c.price}</button>`:''}<button class="btn alt sm" data-act="go" data-v="pay">${kind&&c.price>0?'Plan':'Unlock '+need}</button></span></div>`;
+function byChapter(list,sub){const order=[];Object.values(S.content.chapters||{}).forEach(a=>a.forEach(x=>order.push(x)));const g={};list.forEach(c=>{const k=c.chapter||'Other';(g[k]=g[k]||[]).push(c)});
+  return Object.keys(g).sort((a,b)=>{const x=order.indexOf(a),y=order.indexOf(b);return(x<0?999:x)-(y<0?999:y)}).map(k=>`<h3 style="margin:14px 0 6px;color:var(--gold)">📖 ${esc(k)}</h3>${g[k].map(sub).join('')}`).join('')}
 function locked(msg){return`<div class="card"><h3>🔒 ${msg}</h3><button class="btn" data-act="go" data-v="pay">Unlock</button></div>`}
-function viewLearn(){const u=S.user;if(!active(u))return locked('Recorded classes need an active plan');
+function viewLearn(){const u=S.user;
   const list=S.content.recorded,cur=S.watching;
-  return`<h2>Recorded classes <span class="tag">${esc(gname(gradeOf(u)||''))}</span></h2>${timerBar()}
+  return`${classTabs('learn')}<h2>Recorded lectures</h2>${timerBar()}
 ${cur?`<div class="card"><div class="vwrap"><div id="yt"></div>${wmark()}</div><h3 style="margin-top:8px">${esc(cur.title)}</h3></div>`:''}
-${list.length?list.map(c=>`<div class="card row" style="justify-content:space-between"><div><h3>${esc(c.title)}</h3><span class="tag">${esc(c.subject||'')}</span></div><button class="btn sm" data-act="play" data-id="${c.id}">Play</button></div>`).join(''):`<div class="card mut">No lectures yet. Owner can add YouTube lectures from the Owner panel.</div>`}`}
-function viewLive(){const u=S.user;if(!canLive(u))return locked('Live classes are in Pro & Elite plans');
+${list.length?byChapter(list,c=>c.locked?lockRow(c,'Starter ₹499','','recorded'):`<div class="card row" style="justify-content:space-between"><div><h3>${esc(c.title)}</h3><span class="tag">${esc(c.subject||'')}</span>${c.free&&!fullAcc(u)?' <span class="tag" style="background:#12361f;color:#3ddc97">Free preview</span>':''}${c.bought?' <span class="tag" style="background:#12361f;color:#3ddc97">Purchased</span>':''}</div><button class="btn sm" data-act="play" data-id="${c.id}">Play</button></div>`):`<div class="card mut">No lectures yet. Owner can add YouTube lectures from the Owner panel.</div>`}`}
+function viewLive(){const u=S.user;
   const list=S.content.live;
-  return`<h2>Live classes <span class="tag">${esc(gname(gradeOf(u)||''))}</span></h2>${timerBar()}
+  return`${classTabs('live')}<h2>Live classes</h2>${timerBar()}
 ${S.liveRoom?`<div class="card">${liveYt(S.liveRoom)?`<div class="vwrap"><iframe allow="autoplay;encrypted-media" src="https://www.youtube.com/embed/${liveYt(S.liveRoom)}?autoplay=1&rel=0&fs=0&modestbranding=1"></iframe>${wmark()}</div>`:`<iframe allow="camera;microphone;fullscreen;display-capture" src="https://meet.jit.si/${encodeURIComponent(S.liveRoom)}#userInfo.displayName=%22${encodeURIComponent(u.name)}%22"></iframe>`}<button class="btn alt sm" style="margin-top:8px" data-act="leaveLive">Leave class</button></div>`:''}
-${list.length?list.map(c=>`<div class="card row" style="justify-content:space-between"><div><h3>${esc(c.title)}</h3><span class="mut">${esc(c.time||'')}</span></div><button class="btn sm" data-act="joinLive" data-room="${esc(c.room)}">Join</button></div>`).join(''):`<div class="card mut">No live classes scheduled yet.</div>`}`}
+${list.length?list.map(c=>c.locked?lockRow(c,'Pro ₹999',esc(c.time||'')):`<div class="card row" style="justify-content:space-between"><div><h3>${esc(c.title)}</h3><span class="mut">${esc(c.time||'')}</span></div><button class="btn sm" data-act="joinLive" data-room="${esc(c.room)}">Join</button></div>`).join(''):`<div class="card mut">No live classes scheduled yet.</div>`}`}
 function viewAI(){const u=S.user;if(!active(u))return locked('AI practice needs an active plan');
   return`<h2>AI practice questions</h2><div class="card"><form data-form="genq">
 <div class="row"><div style="flex:1"><label>Subject</label><input name="subject" placeholder="Physics" required></div><div style="flex:1"><label>Topic</label><input name="topic" placeholder="Laws of motion" required></div></div>
@@ -431,7 +471,7 @@ function parseMcq(txt){
   push();
   if(!qs.length)throw new Error('No questions found. Use the format shown below the box.');
   return qs}
-function viewTests(){const u=S.user;if(!active(u))return locked('Tests need an active plan');
+function viewTests(){const u=S.user;
   if(S.testRes){const r=S.testRes,t=S.test,f=S.rfilter||'all';
     const st=t.questions.map((q,i)=>{const a=S.testAns[i];return a==null||a<0?'s':(a===r.answers[i]?'c':'w')});
     const c=st.filter(x=>x==='c').length,w=st.filter(x=>x==='w').length,k=st.filter(x=>x==='s').length,pc=pctOf(c,r.total);
@@ -443,14 +483,22 @@ function viewTests(){const u=S.user;if(!active(u))return locked('Tests need an a
 <div class="dtabs">${[['all','All ('+r.total+')'],['w','❌ '+w],['s','⬜ '+k],['c','✅ '+c]].map(([x,l])=>`<button class="${f===x?'on':''}" data-act="rfilter" data-f="${x}">${l}</button>`).join('')}</div>
 ${shown.map(({q,i,s})=>`<div class="q"><b>${s==='c'?'✅':s==='w'?'❌':'⬜'} ${i+1}. ${esc(q.q)}</b>${s==='s'?'<div class="mut" style="margin:4px 0">Not attempted. The correct answer is highlighted.</div>':''}${q.options.map((o,j)=>`<div class="opt ${j===r.answers[i]?'right':(j===S.testAns[i]?'wrong':'')}">${esc(o)}${j===r.answers[i]?' ✓':''}${j===S.testAns[i]&&j!==r.answers[i]?' (your answer)':''}</div>`).join('')}</div>`).join('')||'<div class="card mut">Nothing here.</div>'}`}
   if(S.test){const t=S.test;return`<h2>${esc(t.title)}</h2>${t.questions.map((q,i)=>`<div class="q"><b>${i+1}. ${esc(q.q)}</b>${q.options.map((o,j)=>`<button class="opt ${S.testAns[i]===j?'sel':''}" data-act="pick" data-i="${i}" data-j="${j}">${esc(o)}</button>`).join('')}</div>`).join('')}<button class="btn" style="width:100%" data-act="submitTest">Submit test (${Object.keys(S.testAns).length}/${t.questions.length} answered)</button>`}
-  return`<h2>Tests <span class="tag">${esc(gname(gradeOf(u)||''))}</span></h2>${S.tests.length?S.tests.map(t=>`<div class="card row" style="justify-content:space-between"><div><h3>${t.grand?'🏆 ':''}${esc(t.title)}</h3>${t.grand?'<span class="tag" style="background:var(--gold);color:#1a1300">Monthly Grand Test</span> ':''}<span class="tag">${esc(t.subject||'')}</span> <span class="mut">${t.count} questions</span></div>${t.done?`<span class="tag">Score ${t.done.score}/${t.done.total}${t.done.wrong==null?'':` • ✅${t.done.correct} ❌${t.done.wrong} ⬜${t.done.skipped}`}${t.done.rank?` • Rank ${t.done.rank}/${t.done.of}`:''}</span>`:`<button class="btn sm" data-act="startTest" data-id="${t.id}">Start</button>`}</div>`).join(''):'<div class="card mut">No tests yet.</div>'}`}
+  return`${classTabs('tests')}<h2>Tests</h2>${S.tests.length?byChapter(S.tests,t=>t.locked?lockRow(t,'Starter ₹499',t.count+' questions','tests'):`<div class="card row" style="justify-content:space-between"><div><h3>${t.grand?'🏆 ':''}${esc(t.title)}</h3>${t.grand?'<span class="tag" style="background:var(--gold);color:#1a1300">Monthly Grand Test</span> ':''}<span class="tag">${esc(t.subject||'')}</span> ${t.free&&!fullAcc(u)?'<span class="tag" style="background:#12361f;color:#3ddc97">Free</span> ':''}<span class="mut">${t.count} questions</span></div>${t.done?`<span class="tag">Score ${t.done.score}/${t.done.total}${t.done.wrong==null?'':` • ✅${t.done.correct} ❌${t.done.wrong} ⬜${t.done.skipped}`}${t.done.rank?` • Rank ${t.done.rank}/${t.done.of}`:''}</span>`:`<button class="btn sm" data-act="startTest" data-id="${t.id}">Start</button>`}</div>`):'<div class="card mut">No tests yet.</div>'}`}
 function viewMentor(){const u=S.user;
   return`<h2>Personal mentorship</h2><div class="card"><p class="mut">Get 1:1 guidance directly from the owner: study plans, doubt-solving, career advice.</p>
 ${canMentor(u)?`<form data-form="mentor"><label>What do you need help with?</label><textarea name="msg" rows="3" required></textarea><div class="row"><button class="btn">Request session</button>${S.ownerWa?`<a class="btn alt" style="text-decoration:none" target="_blank" href="https://wa.me/${S.ownerWa}?text=${encodeURIComponent('Hi, I am '+u.name+' from Aurion EdTech. I need mentorship.')}">WhatsApp owner</a>`:''}</div></form>`:`<p>🔒 Included in the <b>Elite</b> plan.</p><button class="btn" data-act="go" data-v="pay">Upgrade</button>`}</div>`}
 function viewPay(){const u=S.user;
-  return`<h2>Choose a plan</h2><div class="grid">${CFG.plans.filter(p=>p.id!=='trial'||(!u.trialUsed&&!active(u))).map(p=>`<div class="card"><h3>${p.name}</h3><div class="price">₹${p.price}</div><p class="mut">${p.desc}</p><button class="btn" data-act="selPlan" data-id="${p.id}">Pay ₹${p.price}</button></div>`).join('')}</div>
+  return`<h2>Plans for ${esc(gname(gradeOf(u)||''))}</h2><p class="mut">Pay only for your own class. Every plan unlocks all lectures and tests of ${esc(gname(gradeOf(u)||''))}, plus new content added during the month.</p><div class="grid">${CFG.plans.filter(p=>p.id!=='trial'||(!u.trialUsed&&!active(u))).map(p=>`<div class="card"><h3>${p.name}</h3><div class="price">₹${p.price}<span class="mut">/month</span></div><p class="mut">${p.desc}</p><button class="btn" data-act="selPlan" data-id="${p.id}">Pay ₹${p.price}</button></div>`).join('')}</div>
 ${S.selPlan?payBox():''}`}
 function upiLink(p){return`upi://pay?pa=${encodeURIComponent(CFG.upi)}&pn=${encodeURIComponent(CFG.payee)}&am=${p.price}&cu=INR&tn=${encodeURIComponent('Aurion '+p.name)}`}
+function viewWallet(){const u=S.user,w=S.wal||{balance:u.wallet||0,tx:[],pending:[]},amts=[29,49,99,199,499];
+  return`<h2>👛 Aurion Wallet</h2>
+<div class="card"><div class="mut">Balance</div><div class="price">₹${w.balance} <span class="mut">tokens</span></div><p class="mut">1 token = ₹1. Recharge any amount and use tokens to buy a single chapter lecture or test (usually ₹9). Each purchase stays open for 60 days.</p>${(w.pending||[]).length?`<p class="mut">⏳ Waiting for owner approval: ₹${w.pending.join(', ₹')}</p>`:''}</div>
+<div class="card"><h3>Recharge</h3><div class="row">${amts.map(a=>`<button class="btn ${S.wAmt===a?'':'alt'} sm" data-act="wamt" data-a="${a}">₹${a}</button>`).join('')}</div>
+<form data-form="wcustom" style="margin-top:8px"><label>Or any amount (₹10 to ₹5000)</label><div class="row" style="flex-wrap:nowrap"><input name="amt" inputmode="numeric" pattern="[0-9]{2,4}" maxlength="4" placeholder="e.g. 150" value="${S.wAmt&&!amts.includes(S.wAmt)?S.wAmt:''}"><button class="btn alt">Set</button></div></form>
+${S.wAmt?`<div style="text-align:center"><h3>Pay ₹${S.wAmt} via UPI</h3><div id="qr" style="display:inline-block;background:#fff;padding:10px;border-radius:12px;margin:10px"></div><p class="mut">UPI ID: <b>${esc(CFG.upi)}</b></p><a class="btn" style="text-decoration:none;display:inline-block" href="${upiLink({price:S.wAmt,name:'Wallet'})}">Open UPI app</a>
+<form data-form="recharge" style="margin-top:14px;text-align:left"><label>After paying, enter the UPI transaction / UTR number (12 digits)</label><input name="utr" inputmode="numeric" pattern="[0-9]{12}" maxlength="12" required><button class="btn" style="width:100%">Submit for ₹${S.wAmt} tokens</button></form><p class="mut">Tokens are added after the owner verifies the payment.</p></div>`:''}</div>
+<div class="card"><h3>History</h3>${w.tx.map(t=>`<div class="row" style="justify-content:space-between;margin:5px 0"><span>${esc(t.note)} <span class="mut">${new Date(t.at).toLocaleDateString()}</span></span><b style="color:${t.amt>0?'var(--ok)':'var(--bad)'}">${t.amt>0?'+':''}${t.amt}</b></div>`).join('')||'<p class="mut">No transactions yet</p>'}</div>`}
 function payBox(){const p=CFG.plans.find(x=>x.id===S.selPlan);
   return`<div class="card" style="text-align:center"><h3>Pay ₹${p.price} via UPI</h3><div id="qr" style="display:inline-block;background:#fff;padding:10px;border-radius:12px;margin:10px"></div>
 <p class="mut">UPI ID: <b>${esc(CFG.upi)}</b></p><a class="btn" style="text-decoration:none;display:inline-block" href="${upiLink(p)}">Open UPI app</a>
@@ -465,26 +513,36 @@ function viewParent(){const g=S.prog?.goalMin||CFG.goalMin,days=S.prog?.days||{}
 <div class="card"><div class="mut">Streak</div><div class="price">🔥 ${st.streak}</div></div></div>
 <div class="card"><h3>Auto alerts</h3><p class="mut">If today's watch time is below ${g} minutes, the parent is informed on WhatsApp by the academy. A full monthly report is shared at the start of each month.</p></div>
 <div class="card"><h3>🔒 Change PIN</h3><form data-form="chpin"><label>Current PIN</label><input name="old" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required><label>New 4-digit PIN</label><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required><button class="btn">Change PIN</button></form></div>`}
+function salesCard(a){const sl=a.sales||{top:[],total:0,count:0},pend=a.payments.filter(p=>p.plan==='wallet'&&p.status==='pending').length;
+  return`<div class="card"><h3>💰 Chapter sales</h3><p class="mut">${sl.count} purchases • ₹${sl.total} from single chapters${pend?` • <b>${pend} wallet recharge(s) waiting in "Payments to verify"</b>`:''}</p>${sl.top.map(t=>`<div class="row" style="justify-content:space-between;margin:4px 0"><span>${t.kind==='tests'?'🧪':'▶️'} ${esc(t.title)} <span class="mut">${esc(t.chapter||'')}</span></span><b>${t.n} × = ₹${t.sum}</b></div>`).join('')||'<p class="mut">No sales yet</p>'}</div>`}
+function renewCard(a){const now=Date.now(),D1=864e5;
+  const L=a.students.filter(s=>s.paidUntil&&((s.paidUntil>now&&s.paidUntil-now<=5*D1)||(s.paidUntil<=now&&now-s.paidUntil<=14*D1))).sort((x,y)=>x.paidUntil-y.paidUntil);
+  const msg=s=>{const n=Math.ceil((s.paidUntil-now)/D1),t=(s.plan==='freetrial'||s.plan==='trial');
+    return t?`Aurion EdTech: ${s.name}'s free trial ${n>0?'ends in '+n+' day(s)':'has ended'}. To continue all lectures, tests and live classes, the plan starts at Rs 499/month. UPI: ${CFG.upi}`:`Aurion EdTech: ${s.name}'s plan ${n>0?'ends in '+n+' day(s)':'has ended'}. Renew to keep learning without a break (the new month adds on top of the remaining days). UPI: ${CFG.upi}`};
+  return`<div class="card"><h3>🔁 Renewals due (${L.length})</h3><p class="mut">Plans ending in 5 days, or ended in the last 14 days. Message the parent, since renewals are your monthly income.</p>${L.map(s=>{const n=Math.ceil((s.paidUntil-now)/D1);return`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(s.name)} <span class="mut">${esc(s.cls||'')} • ${esc(s.plan||'')} • ${n>0?n+'d left':'ended'}</span></span><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(s.parentPhone)}?text=${encodeURIComponent(msg(s))}">Message parent</a></div>`}).join('')||'<p class="mut">None 🎉</p>'}</div>`}
 function classManager(a){const g=S.ocls||'10',cnt=x=>(a.content.recorded.filter(r=>r.grade===x).length+a.content.live.filter(r=>r.grade===x).length+a.tests.filter(t=>t.grade===x).length);
   const rec=a.content.recorded.filter(x=>x.grade===g),liv=a.content.live.filter(x=>x.grade===g),tst=a.tests.filter(x=>x.grade===g);
   const old=a.content.recorded.filter(x=>!x.grade).length+a.content.live.filter(x=>!x.grade).length+a.tests.filter(x=>!x.grade).length;
-  const row=(t,sub,act,kind,id)=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${t} <span class="mut">${sub}</span></span><button class="btn alt sm" data-act="${act}" data-kind="${kind}" data-id="${id}">Delete</button></div>`;
-  return`<div class="card"><h3>📚 Content manager</h3><p class="mut">Pick a class. Everything you add below goes only to students of that class.</p>
+  const row=(t,sub,act,kind,id,fr,pr,ch)=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${fr?'🎁 ':''}${t} <span class="mut">${ch?'• '+esc(ch)+' ':''}${sub}</span></span><span>${kind!=='live'?`<button class="btn alt sm" data-act="setprice" data-kind="${kind==='test'?'tests':kind}" data-id="${id}" data-cur="${pr||''}">${pr?'₹'+pr:'No ₹'}</button> `:''}<button class="btn alt sm" data-act="setfree" data-kind="${kind==='test'?'tests':kind}" data-id="${id}" data-free="${fr?'':'1'}">${fr?'Free ✓':'Paid'}</button> <button class="btn alt sm" data-act="${act}" data-kind="${kind}" data-id="${id}">Delete</button></span></div>`;
+  return`<div class="card"><h3>📚 Content manager</h3><p class="mut">Pick a class. Everything you add below goes only to students of that class.<br>💡 Tip: mark about 2 lectures and 1 test per class as <b>Free</b> (🎁). Trial students see only those; the rest stays 🔒 until they pay.</p>
 <div class="dtabs">${GRADES.map(x=>`<button class="${g===x?'on':''}" data-act="ocls" data-g="${x}">${x==='12'?'12 PCB':x}${cnt(x)?' ('+cnt(x)+')':''}</button>`).join('')}</div>
 ${g==='11'?'<p class="mut">Class 11 is shown as <b>Awaiting</b> to students. You can still prepare content for it.</p>':''}
+<datalist id="chl">${Object.values((a.content.chapters||{})[g]||{}).flat().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
 <h3 style="margin-top:14px">${esc(gname(g))}</h3>
-<details open><summary><b>➕ Add recorded lecture (YouTube)</b></summary><form data-form="addrec"><input name="title" placeholder="Title" required><input name="subject" placeholder="Subject"><input name="url" placeholder="YouTube link" required><button class="btn">Add to ${esc(gname(g))}</button></form></details>
-<details><summary><b>➕ Schedule live class</b></summary><form data-form="addlive"><input name="title" placeholder="Title" required><input name="time" placeholder="e.g. Mon 6 PM" required><input name="room" placeholder="YouTube Live link or Jitsi room name" required><button class="btn">Schedule for ${esc(gname(g))}</button></form></details>
-<details><summary><b>➕ Create MCQ test</b></summary><form data-form="addtest"><input name="title" placeholder="Test title" required><input name="subject" placeholder="Subject"><label style="display:flex;gap:8px;align-items:center;margin:4px 0 10px;color:var(--txt)"><input type="checkbox" name="grand" style="width:auto;margin:0"> Monthly Grand Test (full month syllabus)</label><textarea name="paper" rows="10" placeholder="Q: What is 2+2?&#10;A) 3&#10;B) 4&#10;C) 5&#10;D) 6&#10;Ans: B&#10;&#10;Q: Next question..." required></textarea><button class="btn">Upload test to ${esc(gname(g))}</button></form><p class="mut">Format: Q: question, options A) B) C) D), then Ans: letter. Blank line between questions.</p></details>
+<details><summary><b>📖 Chapter list for ${esc(gname(g))}</b> <span class="mut">(${Object.values((a.content.chapters||{})[g]||{}).flat().length} saved)</span></summary><form data-form="chapters"><select name="subject"><option>Math</option><option>Science</option></select><textarea name="list" rows="8" placeholder="One chapter per line&#10;1. Real Numbers&#10;2. Polynomials&#10;..." required></textarea><button class="btn">Save chapters</button></form><button class="btn alt sm" data-act="ncert" style="margin-top:8px">📥 Load NCERT chapters (Class 6 to 10, Math + Science)</button><p class="mut">Saving again for the same subject replaces its list. Lectures and tests are shown to students grouped by these chapters.</p></details>
+<details open><summary><b>➕ Add recorded lecture (YouTube)</b></summary><form data-form="addrec"><input name="title" placeholder="Title" required><input name="subject" placeholder="Subject"><input name="url" placeholder="YouTube link" required><input name="chapter" list="chl" placeholder="Chapter (pick or type)"><input name="price" inputmode="numeric" maxlength="3" placeholder="Single price ₹ (e.g. 9, blank = plan only)"><label style="display:flex;gap:8px;align-items:center;margin:4px 0 10px;color:var(--txt)"><input type="checkbox" name="free" style="width:auto;margin:0"> 🎁 Free preview (trial students can open this)</label><button class="btn">Add to ${esc(gname(g))}</button></form></details>
+<details><summary><b>➕ Schedule live class</b></summary><form data-form="addlive"><input name="title" placeholder="Title" required><input name="time" placeholder="e.g. Mon 6 PM" required><input name="room" placeholder="YouTube Live link or Jitsi room name" required><label style="display:flex;gap:8px;align-items:center;margin:4px 0 10px;color:var(--txt)"><input type="checkbox" name="free" style="width:auto;margin:0"> 🎁 Free preview (trial students can open this)</label><button class="btn">Schedule for ${esc(gname(g))}</button></form></details>
+<details><summary><b>➕ Create MCQ test</b></summary><form data-form="addtest"><input name="title" placeholder="Test title" required><input name="subject" placeholder="Subject"><input name="chapter" list="chl" placeholder="Chapter (pick or type)"><input name="price" inputmode="numeric" maxlength="3" placeholder="Single price ₹ (e.g. 9, blank = plan only)"><label style="display:flex;gap:8px;align-items:center;margin:4px 0 10px;color:var(--txt)"><input type="checkbox" name="grand" style="width:auto;margin:0"> Monthly Grand Test (full month syllabus)</label><label style="display:flex;gap:8px;align-items:center;margin:4px 0 10px;color:var(--txt)"><input type="checkbox" name="free" style="width:auto;margin:0"> 🎁 Free preview (trial students can open this)</label><textarea name="paper" rows="10" placeholder="Q: What is 2+2?&#10;A) 3&#10;B) 4&#10;C) 5&#10;D) 6&#10;Ans: B&#10;&#10;Q: Next question..." required></textarea><button class="btn">Upload test to ${esc(gname(g))}</button></form><p class="mut">Format: Q: question, options A) B) C) D), then Ans: letter. Blank line between questions.</p></details>
 <h3 style="margin-top:14px">In ${esc(gname(g))}</h3>
-<p class="mut" style="margin:6px 0 2px">Recorded (${rec.length})</p>${rec.map(x=>row(esc(x.title),esc(x.subject||''),'delcontent','recorded',x.id)).join('')||'<p class="mut">None</p>'}
-<p class="mut" style="margin:10px 0 2px">Live (${liv.length})</p>${liv.map(x=>row(esc(x.title),esc(x.time||''),'delcontent','live',x.id)).join('')||'<p class="mut">None</p>'}
-<p class="mut" style="margin:10px 0 2px">Tests (${tst.length})</p>${tst.map(t=>row((t.grand?'🏆 ':'')+esc(t.title),esc(t.subject||'')+' • '+t.count+' Q','deltest','test',t.id)).join('')||'<p class="mut">None</p>'}
+<p class="mut" style="margin:6px 0 2px">Recorded (${rec.length})</p>${rec.map(x=>row(esc(x.title),esc(x.subject||''),'delcontent','recorded',x.id,x.free,x.price,x.chapter)).join('')||'<p class="mut">None</p>'}
+<p class="mut" style="margin:10px 0 2px">Live (${liv.length})</p>${liv.map(x=>row(esc(x.title),esc(x.time||''),'delcontent','live',x.id,x.free)).join('')||'<p class="mut">None</p>'}
+<p class="mut" style="margin:10px 0 2px">Tests (${tst.length})</p>${tst.map(t=>row((t.grand?'🏆 ':'')+esc(t.title),esc(t.subject||'')+' • '+t.count+' Q','deltest','test',t.id,t.free,t.price,t.chapter)).join('')||'<p class="mut">None</p>'}
 ${old?`<p class="mut" style="margin-top:12px">⚠️ ${old} older item(s) have no class and show to every class. Delete them if not needed:</p>${a.content.recorded.filter(x=>!x.grade).map(x=>row(esc(x.title),'recorded','delcontent','recorded',x.id)).join('')}${a.content.live.filter(x=>!x.grade).map(x=>row(esc(x.title),'live','delcontent','live',x.id)).join('')}${a.tests.filter(x=>!x.grade).map(t=>row(esc(t.title),'test','deltest','test',t.id)).join('')}`:''}</div>`}
 function viewAdmin(){
   if(!S.adminKey)return`<div class="card" style="max-width:380px;margin:30px auto"><h2>Owner login</h2><form data-form="adminlogin"><label>Owner key</label><input name="key" type="password" required><button class="btn" style="width:100%">Enter</button></form></div>`;
   const a=S.adminData||{students:[],payments:[],mentor:[],contacts:[],content:{recorded:[],live:[]},resets:[]};a.content=a.content||{recorded:[],live:[]};a.contacts=a.contacts||[];a.results=a.results||[];a.tests=a.tests||[];
   return`<h2>Owner panel</h2>
+${renewCard(a)}${salesCard(a)}
 <div class="card"><h3>🔑 PIN reset requests</h3>${(a.resets||[]).map(r=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(r.name)} <span class="mut">(${esc(r.phone)}) • parent ${esc(r.parentPhone)}${r.issued?' • code sent':''}</span></span><span><button class="btn sm" data-act="issue" data-id="${r.id}">${r.issued?'New code':'Generate code'}</button> <button class="btn alt sm" data-act="delreset" data-id="${r.id}">✕</button></span></div>`).join('')||'<p class="mut">No requests</p>'}<div id="codeout"></div><p class="mut">Verify it is really the family (call/WhatsApp the parent number on file) before sending the code. The code works for 30 minutes.</p></div>
 <div class="card"><h3>Payments to verify</h3>${a.payments.filter(p=>p.status==='pending').map(p=>`<div class="row" style="justify-content:space-between;margin:6px 0"><span>${esc(p.name||p.studentId)} • ${esc(p.plan)} • ₹${p.amount} • UTR ${esc(p.utr)}</span><button class="btn sm" data-act="approve" data-id="${p.id}">Approve</button></div>`).join('')||'<p class="mut">None pending</p>'}
 <p class="mut">Check the UTR in your UPI app before approving.</p></div>
@@ -501,6 +559,7 @@ let ytp=null;
 function after(){
   if(S.user&&$('#wt'))updateTimer();
   if(S.view==='pay'&&S.selPlan&&$('#qr')&&window.QRCode){new QRCode($('#qr'),{text:upiLink(CFG.plans.find(x=>x.id===S.selPlan)),width:180,height:180})}
+  if(S.view==='wallet'&&S.wAmt&&$('#qr')&&window.QRCode){new QRCode($('#qr'),{text:upiLink({price:S.wAmt,name:'Wallet'}),width:180,height:180})}
   if(S.view==='learn'&&S.watching&&$('#yt'))mountYT();
   if(S.view==='live'&&S.liveRoom)S.playing=true;
 }
@@ -518,9 +577,10 @@ async function load(){
 async function go(v,pop){if(!pop&&v!==S.view){try{history.pushState({v},'')}catch(e){}}flush();S.playing=false;if(v!=='live')S.liveRoom=null;if(v!=='learn')S.watching=null;if(v!=='tests'){S.test=null;S.testRes=null;S.testAns={}}S.view=v;
   if(S.user&&v!=='home')await load();
   if((v==='tests'||v==='dash')&&S.user){try{S.tests=await D.tests(S.user)}catch(e){if(v==='tests')toast(e.message);else S.tests=[]}}
+  if(v==='wallet'&&S.user){try{S.wal=await D.wallet(S.user)}catch(e){toast(e.message)}}
   if(v==='admin'&&S.adminKey)await refreshAdmin();
   render()}
-async function refreshAdmin(){try{S.adminData={students:await D.admin.students(),payments:await D.admin.payments(),mentor:await D.admin.mentorReqs(),contacts:await D.admin.contacts(),results:await D.admin.results(),tests:await D.admin.tests(),content:await D.admin.content(),resets:await D.admin.resets()}}catch(e){toast(e.message);S.adminKey=null}}
+async function refreshAdmin(){try{S.adminData={students:await D.admin.students(),payments:await D.admin.payments(),mentor:await D.admin.mentorReqs(),contacts:await D.admin.contacts(),results:await D.admin.results(),tests:await D.admin.tests(),content:await D.admin.content(),resets:await D.admin.resets(),sales:await D.admin.sales()}}catch(e){toast(e.message);S.adminKey=null}}
 const acts={
   rfilter(a){S.rfilter=a.dataset.f;render()},
   dtab(a){S.dtab=a.dataset.t;render()},
@@ -542,6 +602,16 @@ const acts={
   ans(a){const i=+a.dataset.i;if(S.answers[i]===undefined){S.answers[i]=+a.dataset.j;render()}},
   selPlan(a){S.selPlan=a.dataset.id;render();setTimeout(()=>$('#qr')?.scrollIntoView({behavior:'smooth'}),50)},
   async approve(a){try{await D.admin.approve(a.dataset.id);toast('Approved');await refreshAdmin();render()}catch(e){toast(e.message)}},
+  async ncert(){if(!confirm('Load NCERT chapter lists for Class 6 to 10 (Math and Science)? This replaces the saved lists for those subjects.'))return;
+    try{for(const g of Object.keys(NCERT))for(const sub of Object.keys(NCERT[g]))await D.admin.setChapters(g,sub,NCERT[g][sub]);toast('NCERT chapters loaded for Class 6 to 10');await refreshAdmin();render()}catch(e){toast(e.message)}},
+  wamt(a){S.wAmt=+a.dataset.a;render()},
+  async buy(a){const kind=a.dataset.kind,price=+a.dataset.price;
+    try{const w=await D.wallet(S.user);if(w.balance<price){toast('Balance ₹'+w.balance+'. Please recharge first.');S.wAmt=Math.max(29,price);await go('wallet');return}
+      if(!confirm('Buy for ₹'+price+' tokens? Stays open for 60 days.'))return;
+      await D.buy(S.user,kind,a.dataset.id);toast('Unlocked ✅');S.content=await D.content(S.user);S.tests=await D.tests(S.user);try{S.user={...S.user,...(await D.me(S.user))};LS.set('aurion_user',S.user)}catch(e){}render()}catch(e){toast(e.message)}},
+  async setprice(a){const v=prompt('Price in ₹ for this item (0 = only in plan, not sold separately)',a.dataset.cur||'9');if(v===null)return;try{await D.admin.setPrice(a.dataset.kind,a.dataset.id,Math.max(0,parseInt(v)||0));await refreshAdmin();render()}catch(e){toast(e.message)}},
+  hclass(a){S.hg=S.hg===a.dataset.g?null:a.dataset.g;render()},
+  async setfree(a){try{await D.admin.setFree(a.dataset.kind,a.dataset.id,a.dataset.free==='1');await refreshAdmin();render()}catch(e){toast(e.message)}},
   ocls(a){S.ocls=a.dataset.g;render()},
   async delcontent(a){if(!confirm('Delete this item?'))return;try{await D.admin.delContent(a.dataset.kind,a.dataset.id);toast('Deleted');await refreshAdmin();render()}catch(e){toast(e.message)}},
   async issue(a){try{const r=await D.admin.issueCode(a.dataset.id);$('#codeout').innerHTML=`<div class="q" style="margin-top:8px"><b>${esc(r.name)}</b>: code <b style="font-size:22px;letter-spacing:3px;color:var(--gold)">${esc(r.code)}</b> <span class="mut">(shown only now, valid 30 min)</span><div class="row" style="margin-top:8px"><a class="btn sm" style="text-decoration:none" target="_blank" href="https://wa.me/91${encodeURIComponent(r.parentPhone)}?text=${encodeURIComponent('Aurion EdTech: PIN reset code for '+r.name+' is '+r.code+'. Valid for 30 minutes. Do not share it with anyone else.')}">Send to parent on WhatsApp</a></div></div>`;await refreshAdmin()}catch(e){toast(e.message)}},
@@ -563,14 +633,17 @@ document.addEventListener('submit',async e=>{
     else if(k==='genq'){toast('Generating…');const r=await D.genQ({...v,cls:S.user.cls});S.qs=r.questions;S.answers={};if(r.demo)toast('Demo questions. Connect the backend for real AI.');render()}
     else if(k==='pay'){await D.pay(S.user,S.selPlan,v.utr);S.selPlan=null;toast('Submitted! Owner will verify and activate.');render()}
     else if(k==='contact'){if(!/^\d{10}$/.test(v.phone))throw new Error('Enter a 10-digit number');await D.contact(v);f.reset();toast('Message sent. The owner will contact you.')}
-    else if(k==='addtest'){const questions=parseMcq(v.paper);await D.admin.addTest({grade:S.ocls||'10',title:v.title,subject:v.subject,questions,grand:v.grand==='on'||v.grand===true});toast('Test uploaded: '+questions.length+' questions');f.reset();await refreshAdmin();render()}
+    else if(k==='addtest'){const questions=parseMcq(v.paper);await D.admin.addTest({grade:S.ocls||'10',title:v.title,subject:v.subject,questions,grand:v.grand==='on'||v.grand===true,free:v.free==='on',chapter:v.chapter||'',price:parseInt(v.price)||0});toast('Test uploaded: '+questions.length+' questions');f.reset();await refreshAdmin();render()}
+    else if(k==='wcustom'){const n=parseInt(v.amt);if(!(n>=10&&n<=5000))throw new Error('Enter 10 to 5000');S.wAmt=n;render()}
+    else if(k==='recharge'){await D.recharge(S.user,S.wAmt,v.utr);S.wAmt=null;S.wal=await D.wallet(S.user);toast('Submitted! Tokens are added after the owner approves.');render()}
+    else if(k==='chapters'){const list=v.list.split('\n').map(x=>x.replace(/^\s*\d+[.)]\s*/,'').trim()).filter(Boolean);await D.admin.setChapters(S.ocls||'10',v.subject,list);toast(list.length+' chapters saved');await refreshAdmin();render()}
     else if(k==='forgot'){if(!/^\d{10}$/.test(v.phone)||!/^\d{10}$/.test(v.parentPhone))throw new Error('Enter 10-digit numbers');await D.forgot(v.phone,v.parentPhone);toast('Request sent. The owner will send a code to your parent on WhatsApp.');S.authMode='reset';render()}
     else if(k==='reset'){const u=await D.resetPin(v.phone,v.code,v.pin);S.user={...u,token:D.token};LS.set('aurion_user',S.user);S.authMode=null;await go('dash');toast('PIN changed. Welcome back!')}
     else if(k==='chpin'){await D.changePin(S.user,v.old,v.pin);S.user.token=D.token;LS.set('aurion_user',S.user);f.reset();toast('PIN changed')}
     else if(k==='mentor'){await D.mentor(S.user,v.msg);f.reset();toast('Request sent to the owner')}
     else if(k==='adminlogin'){S.adminKey=v.key;if(D.mode==='demo'&&v.key!==CFG.adminKey){S.adminKey=null;throw new Error('Wrong key')}await go('admin')}
-    else if(k==='addrec'){if(!ytId(v.url))throw new Error('Invalid YouTube link');await D.admin.add('recorded',{...v,grade:S.ocls||'10'});toast('Lecture added to '+gname(S.ocls||'10'));f.reset();await refreshAdmin();render()}
-    else if(k==='addlive'){await D.admin.add('live',{...v,grade:S.ocls||'10'});toast('Live class scheduled');f.reset();await refreshAdmin();render()}
+    else if(k==='addrec'){if(!ytId(v.url))throw new Error('Invalid YouTube link');await D.admin.add('recorded',{...v,price:parseInt(v.price)||0,free:v.free==='on',grade:S.ocls||'10'});toast('Lecture added to '+gname(S.ocls||'10'));f.reset();await refreshAdmin();render()}
+    else if(k==='addlive'){await D.admin.add('live',{...v,free:v.free==='on',grade:S.ocls||'10'});toast('Live class scheduled');f.reset();await refreshAdmin();render()}
   }catch(err){toast(err.message)}
 });
 window.addEventListener('beforeunload',flush);
