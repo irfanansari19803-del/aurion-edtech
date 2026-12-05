@@ -47,6 +47,11 @@ async function persist() {
   if (again) { again = false; persist(); }
 }
 const save = () => { persist(); };
+// Watch-time heartbeats come from every student every minute: save them in batches (max once per 10 s) instead of rewriting the whole database each time.
+let soonT = null;
+const saveSoon = () => { if (!soonT) soonT = setTimeout(() => { soonT = null; persist(); }, 10000); };
+const flushAndExit = async () => { try { if (soonT) { clearTimeout(soonT); soonT = null; } await persist(); } catch (e) {} setTimeout(() => process.exit(0), 1500); };
+process.on('SIGTERM', flushAndExit); process.on('SIGINT', flushAndExit);
 const uid = () => crypto.randomBytes(5).toString('hex');
 const today = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const hash = (pin, salt) => crypto.scryptSync(pin, salt, 32).toString('hex');
@@ -200,7 +205,7 @@ app.post('/api/watch', auth, (req, res) => {
   const sec = Math.min(Math.max(parseInt(req.body.seconds) || 0, 0), 120); // cap per heartbeat
   if (!active(req.s)) return res.status(402).json({ error: 'No active plan' });
   const k = today();
-  req.s.watch[k] = (req.s.watch[k] || 0) + sec; save();
+  req.s.watch[k] = (req.s.watch[k] || 0) + sec; saveSoon();
   res.json({ ok: true });
 });
 
