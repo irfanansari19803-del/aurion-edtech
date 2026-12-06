@@ -169,8 +169,9 @@ app.post('/api/login', limit('login', 30, 900000), (req, res) => {
 
 /* ---------- forgot PIN: owner-assisted one-time code (no SMS cost) ---------- */
 app.post('/api/forgot', limit('forgot', 5, 3600000), (req, res) => {
-  const s = Object.values(db.students).find(x => x.phone === String(req.body.phone) && x.parentPhone === String(req.body.parentPhone));
-  if (s && !db.resets.some(r => r.studentId === s.id && !r.code && Date.now() - r.at < 864e5)) { db.resets.push({ id: uid(), studentId: s.id, name: s.name, phone: s.phone, parentPhone: s.parentPhone, at: Date.now(), code: null }); save(); }
+  const s = Object.values(db.students).find(x => x.phone === String(req.body.phone));
+  // The request is always shown to the owner. If the parent number typed does not match the one on file, the owner sees a warning and verifies by calling.
+  if (s && !db.resets.some(r => r.studentId === s.id && !r.code && Date.now() - r.at < 864e5)) { db.resets.push({ id: uid(), studentId: s.id, name: s.name, phone: s.phone, parentPhone: s.parentPhone, match: s.parentPhone === String(req.body.parentPhone), at: Date.now(), code: null }); db.resets = db.resets.slice(-200); save(); }
   res.json({ ok: true }); // same reply whether or not the account exists
 });
 app.post('/api/reset-pin', limit('reset', 15, 3600000), (req, res) => {
@@ -375,13 +376,22 @@ app.delete('/api/admin/content/:kind/:id', admin, (req, res) => {
   if (db[req.params.kind].length === n) return res.status(404).json({ error: 'Not found' });
   save(); res.json({ ok: true });
 });
-app.get('/api/admin/resets', admin, (_, res) => res.json({ resets: db.resets.map(r => ({ id: r.id, name: r.name, phone: r.phone, parentPhone: r.parentPhone, at: r.at, issued: !!r.code })) }));
+app.get('/api/admin/resets', admin, (_, res) => res.json({ resets: db.resets.map(r => ({ id: r.id, name: r.name, phone: r.phone, parentPhone: r.parentPhone, at: r.at, issued: !!r.code, match: r.match !== false })) }));
 app.post('/api/admin/resets/:id/code', admin, (req, res) => {
   const r = db.resets.find(x => x.id === req.params.id);
   if (!r) return res.status(404).json({ error: 'Not found' });
   const code = String(crypto.randomInt(100000, 1000000));
   r.salt = uid(); r.code = hash(code, r.salt); r.expires = Date.now() + 30 * 60000; r.tries = 0; save();
   res.json({ code, parentPhone: r.parentPhone, name: r.name }); // shown once to the owner only
+});
+app.post('/api/admin/students/:id/resetcode', admin, (req, res) => {
+  const s = db.students[req.params.id];
+  if (!s) return res.status(404).json({ error: 'Student not found' });
+  let r = db.resets.find(x => x.studentId === s.id && !x.code);
+  if (!r) { r = { id: uid(), studentId: s.id, name: s.name, phone: s.phone, parentPhone: s.parentPhone, match: true, at: Date.now(), code: null }; db.resets.push(r); }
+  const code = String(crypto.randomInt(100000, 1000000));
+  r.salt = uid(); r.code = hash(code, r.salt); r.expires = Date.now() + 30 * 60000; r.tries = 0; save();
+  res.json({ code, parentPhone: s.parentPhone, name: s.name });
 });
 app.delete('/api/admin/resets/:id', admin, (req, res) => { db.resets = db.resets.filter(x => x.id !== req.params.id); save(); res.json({ ok: true }); });
 app.post('/api/admin/students/:id/class', admin, (req, res) => {
